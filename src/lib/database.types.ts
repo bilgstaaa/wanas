@@ -1,0 +1,534 @@
+type TableDefinition<Row, Insert, Update = Partial<Insert>> = {
+  Row: Row;
+  Insert: Insert;
+  Update: Update;
+  Relationships: [];
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      visitor_profiles: TableDefinition<
+        {
+          visitor_id: string;
+          auth_user_id: string | null;
+          gender: "boy" | "girl";
+          age_range: "16-21" | "22-28" | "29-39" | "40-49" | "50-60";
+          show_name: boolean;
+          display_name: string | null;
+          username: string | null;
+          terms_accepted_at: string;
+          created_at: string;
+          updated_at: string;
+        },
+        {
+          visitor_id: string;
+          auth_user_id?: string | null;
+          gender: "boy" | "girl";
+          age_range: "16-21" | "22-28" | "29-39" | "40-49" | "50-60";
+          show_name: boolean;
+          display_name?: string | null;
+          username?: string | null;
+          terms_accepted_at?: string;
+          created_at?: string;
+          updated_at?: string;
+        }
+      >;
+      visitor_profile_security: TableDefinition<
+        {
+          visitor_id: string;
+          ip_address: string | null;
+          user_agent: string | null;
+          updated_at: string;
+        },
+        {
+          visitor_id: string;
+          ip_address?: string | null;
+          user_agent?: string | null;
+          updated_at?: string;
+        }
+      >;
+      visitor_profile_identities: TableDefinition<
+        {
+          id: string;
+          visitor_id: string;
+          auth_user_id: string;
+          provider: "google" | "facebook" | "github";
+          provider_subject: string;
+          created_at: string;
+        },
+        {
+          id?: string;
+          visitor_id: string;
+          auth_user_id: string;
+          provider: "google" | "facebook" | "github";
+          provider_subject: string;
+          created_at?: string;
+        }
+      >;
+      waiting_queue: TableDefinition<
+        {
+          user_id: string;
+          preferred_language: string | null;
+          preferred_country: string | null;
+          queued_at: string;
+          last_seen_at: string;
+        },
+        {
+          user_id: string;
+          preferred_language?: string | null;
+          preferred_country?: string | null;
+          queued_at?: string;
+          last_seen_at?: string;
+        }
+      >;
+      chat_rooms: TableDefinition<
+        {
+          id: string;
+          user_one_id: string;
+          user_two_id: string;
+          status: "active" | "ended";
+          created_at: string;
+          ended_at: string | null;
+          match_language: string | null;
+          match_country: string | null;
+          match_tier: "exact" | "same_language_any" | null;
+          average_wait_seconds: number | null;
+        },
+        {
+          id?: string;
+          user_one_id: string;
+          user_two_id: string;
+          status?: "active" | "ended";
+          created_at?: string;
+          ended_at?: string | null;
+          match_language?: string | null;
+          match_country?: string | null;
+          match_tier?: "exact" | "same_language_any" | null;
+          average_wait_seconds?: number | null;
+        }
+      >;
+      messages: TableDefinition<
+        {
+          id: string;
+          room_id: string;
+          sender_id: string;
+          body: string;
+          created_at: string;
+        },
+        {
+          id?: string;
+          room_id: string;
+          sender_id: string;
+          body: string;
+          created_at?: string;
+        }
+      >;
+      reports: TableDefinition<
+        {
+          id: string;
+          room_id: string;
+          reporter_id: string;
+          reported_user_id: string;
+          reason: string;
+          status: "pending" | "reviewed" | "dismissed";
+          created_at: string;
+        },
+        {
+          id?: string;
+          room_id: string;
+          reporter_id: string;
+          reported_user_id: string;
+          reason: string;
+          status?: "pending" | "reviewed" | "dismissed";
+          created_at?: string;
+        }
+      >;
+      admin_users: TableDefinition<
+        {
+          user_id: string;
+          email: string;
+          role: "super_admin" | "moderator";
+          can_view_chats: boolean;
+          can_view_reports: boolean;
+          can_ban_ips: boolean;
+          can_manage_admins: boolean;
+          can_manage_settings: boolean;
+          can_view_visitor_profiles: boolean;
+          is_active: boolean;
+          created_at: string;
+        },
+        {
+          user_id: string;
+          email: string;
+          role: "super_admin" | "moderator";
+          can_view_chats?: boolean;
+          can_view_reports?: boolean;
+          can_ban_ips?: boolean;
+          can_manage_admins?: boolean;
+          can_manage_settings?: boolean;
+          can_view_visitor_profiles?: boolean;
+          is_active?: boolean;
+          created_at?: string;
+        }
+      >;
+      user_sessions_ip: TableDefinition<
+        {
+          user_id: string;
+          ip_address: string;
+          user_agent: string | null;
+          last_activity_at: string;
+        },
+        {
+          user_id: string;
+          ip_address: string;
+          user_agent?: string | null;
+          last_activity_at?: string;
+        }
+      >;
+      banned_ips: TableDefinition<
+        {
+          ip_address: string;
+          reason: string;
+          banned_by: string;
+          expires_at: string | null;
+          created_at: string;
+        },
+        {
+          ip_address: string;
+          reason: string;
+          banned_by: string;
+          expires_at?: string | null;
+          created_at?: string;
+        }
+      >;
+      admin_audit_logs: TableDefinition<
+        {
+          id: string;
+          admin_id: string;
+          action: string;
+          target_type: string;
+          target_id: string;
+          details: Record<string, unknown>;
+          created_at: string;
+        },
+        {
+          id?: string;
+          admin_id: string;
+          action: string;
+          target_type: string;
+          target_id: string;
+          details?: Record<string, unknown>;
+          created_at?: string;
+        }
+      >;
+      system_settings: TableDefinition<
+        {
+          singleton: boolean;
+          maintenance_mode: boolean;
+          announcement_text: string;
+          max_messages_per_minute: number;
+          matchmaking_cooldown_seconds: number;
+          matchmaking_fallback_delay_seconds: number;
+          allow_any_country_fallback: boolean;
+          updated_at: string;
+          updated_by: string | null;
+        },
+        {
+          singleton?: boolean;
+          maintenance_mode?: boolean;
+          announcement_text?: string;
+          max_messages_per_minute?: number;
+          matchmaking_cooldown_seconds?: number;
+          matchmaking_fallback_delay_seconds?: number;
+          allow_any_country_fallback?: boolean;
+          updated_at?: string;
+          updated_by?: string | null;
+        }
+      >;
+      blocked_content_terms: TableDefinition<
+        {
+          id: string;
+          pattern: string;
+          match_type: "phrase" | "link";
+          is_active: boolean;
+          created_by: string;
+          created_at: string;
+        },
+        {
+          id?: string;
+          pattern: string;
+          match_type?: "phrase" | "link";
+          is_active?: boolean;
+          created_by?: string;
+          created_at?: string;
+        }
+      >;
+      user_warnings: TableDefinition<
+        {
+          id: string;
+          report_id: string;
+          user_id: string;
+          issued_by: string;
+          message: string;
+          acknowledged_at: string | null;
+          created_at: string;
+        },
+        {
+          id?: string;
+          report_id: string;
+          user_id: string;
+          issued_by: string;
+          message: string;
+          acknowledged_at?: string | null;
+          created_at?: string;
+        }
+      >;
+      moderation_terms: TableDefinition<
+        {
+          id: string;
+          term: string;
+          created_by: string;
+          created_at: string;
+        },
+        {
+          id?: string;
+          term: string;
+          created_by?: string;
+          created_at?: string;
+        }
+      >;
+      blocked_sessions: TableDefinition<
+        {
+          blocker_id: string;
+          blocked_user_id: string;
+          created_at: string;
+        },
+        {
+          blocker_id: string;
+          blocked_user_id: string;
+          created_at?: string;
+        }
+      >;
+    };
+    Views: Record<string, never>;
+    Functions: {
+      upsert_visitor_profile: {
+        Args: {
+          p_visitor_id: string;
+          p_gender: string;
+          p_age_range: string;
+          p_show_name: boolean;
+          p_display_name: string | null;
+          p_username: string | null;
+          p_ip_address: string | null;
+          p_user_agent: string | null;
+        };
+        Returns: boolean;
+      };
+      update_visitor_profile_display: {
+        Args: {
+          p_visitor_id: string;
+          p_display_name: string;
+          p_username: string;
+          p_show_name: boolean;
+        };
+        Returns: boolean;
+      };
+      match_stranger: {
+        Args: {
+          p_language?: string | null;
+          p_country?: string | null;
+        };
+        Returns: { room_id: string | null; matched: boolean }[];
+      };
+      end_chat_room: {
+        Args: { p_room_id: string };
+        Returns: boolean;
+      };
+      report_and_block_stranger: {
+        Args: { p_room_id: string; p_reason: string };
+        Returns: string;
+      };
+      get_public_announcement: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
+      };
+      get_public_runtime_status: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          maintenance_mode: boolean;
+          announcement_text: string | null;
+        }[];
+      };
+      admin_get_dashboard_stats: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          queue_count: number | null;
+          active_rooms: number | null;
+          total_conversations: number | null;
+          pending_reports: number | null;
+          active_bans: number | null;
+          maintenance_mode: boolean;
+        }[];
+      };
+      admin_list_visitor_profiles: {
+        Args: {
+          p_search?: string | null;
+          p_account_type?: string;
+          p_age_range?: string | null;
+          p_sort_by?: string;
+          p_sort_direction?: string;
+          p_page_size?: number;
+          p_offset?: number;
+        };
+        Returns: {
+          total_count: number;
+          filtered_count: number;
+          profiles: {
+            visitor_id: string;
+            gender: "boy" | "girl";
+            age_range: "16-21" | "22-28" | "29-39" | "40-49" | "50-60";
+            show_name: boolean;
+            display_name: string | null;
+            username: string | null;
+            terms_accepted_at: string;
+            created_at: string;
+            updated_at: string;
+            ip_address?: string | null;
+          }[];
+        };
+      };
+      admin_get_wanas_tree: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          generated_at: string;
+          summary: {
+            waiting_count: number;
+            active_rooms: number;
+            exact_match_percentage: number | null;
+            average_wait_seconds: number | null;
+          };
+          branches: {
+            language_code: string;
+            country_code: string;
+            waiting_count: number;
+            active_rooms: number;
+            status: "waiting" | "active" | "both";
+          }[];
+        };
+      };
+      admin_get_activity_analytics: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          activity_date: string;
+          conversations: number | null;
+          reports: number | null;
+        }[];
+      };
+      admin_list_reports: {
+        Args: { p_status?: string };
+        Returns: {
+          id: string;
+          reporter_id: string;
+          reported_user_id: string;
+          room_id: string;
+          reason: string;
+          status: string;
+          created_at: string;
+          reported_ip_address: string | null;
+          room_active: boolean;
+        }[];
+      };
+      admin_list_chat_rooms: {
+        Args: { p_search?: string | null; p_status?: string };
+        Returns: {
+          room_id: string;
+          user_one_id: string;
+          user_two_id: string;
+          status: string;
+          created_at: string;
+          ended_at: string | null;
+          has_reports: boolean;
+          has_flagged_words: boolean;
+        }[];
+      };
+      admin_read_chat_room: {
+        Args: { p_room_id: string };
+        Returns: {
+          id: string;
+          room_id: string;
+          sender_id: string;
+          body: string;
+          created_at: string;
+        }[];
+      };
+      admin_read_report_chat: {
+        Args: { p_report_id: string };
+        Returns: {
+          id: string;
+          room_id: string;
+          sender_id: string;
+          body: string;
+          created_at: string;
+        }[];
+      };
+      admin_get_room_user_ips: {
+        Args: { p_room_id: string };
+        Returns: { user_id: string; ip_address: string }[];
+      };
+      admin_set_report_status: {
+        Args: { p_report_id: string; p_status: string };
+        Returns: boolean;
+      };
+      admin_force_end_chat_room: {
+        Args: { p_room_id: string };
+        Returns: boolean;
+      };
+      admin_ban_ip: {
+        Args: {
+          p_ip_address: string;
+          p_reason: string;
+          p_duration: string;
+          p_user_id?: string | null;
+          p_room_id?: string | null;
+          p_report_id?: string | null;
+        };
+        Returns: boolean;
+      };
+      admin_unban_ip: {
+        Args: { p_ip_address: string };
+        Returns: boolean;
+      };
+      admin_list_banned_ips: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          ip_address: string;
+          reason: string;
+          banned_by: string;
+          banned_by_email: string | null;
+          expires_at: string | null;
+          created_at: string;
+        }[];
+      };
+      admin_list_moderation_terms: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string;
+          term: string;
+          created_by: string;
+          created_at: string;
+        }[];
+      };
+      admin_warn_reported_user: {
+        Args: { p_report_id: string; p_message: string };
+        Returns: string;
+      };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+};
+
+export type ChatRoom = Database["public"]["Tables"]["chat_rooms"]["Row"];
+export type ChatMessage = Database["public"]["Tables"]["messages"]["Row"];

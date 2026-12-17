@@ -1,0 +1,5024 @@
+"use client";
+
+import {
+  Activity,
+  ArrowRight,
+  Ban,
+  Check,
+  CircleAlert,
+  CircleHelp,
+  Download,
+  Eye,
+  EyeOff,
+  Flag,
+  GitBranch,
+  Home,
+  LayoutDashboard,
+  LoaderCircle,
+  LockKeyhole,
+  LogOut,
+  MessageCircle,
+  MessageSquareText,
+  Plus,
+  RefreshCw,
+  Radio,
+  Search,
+  Save,
+  ScrollText,
+  Shield,
+  TriangleAlert,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import type { Database } from "@/lib/database.types";
+import LocaleSwitcher from "@/components/locale-switcher";
+import { useLocale } from "@/components/locale-provider";
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import ThemeToggle from "@/components/theme-toggle";
+import styles from "./dashboard.module.css";
+
+type AdminUser = Database["public"]["Tables"]["admin_users"]["Row"];
+type AdminPermission = Pick<
+  AdminUser,
+  | "can_view_chats"
+  | "can_view_reports"
+  | "can_ban_ips"
+  | "can_manage_admins"
+  | "can_manage_settings"
+  | "can_view_visitor_profiles"
+>;
+type SystemSettings = Pick<
+  Database["public"]["Tables"]["system_settings"]["Row"],
+  | "maintenance_mode"
+  | "announcement_text"
+  | "max_messages_per_minute"
+  | "matchmaking_cooldown_seconds"
+  | "matchmaking_fallback_delay_seconds"
+  | "allow_any_country_fallback"
+>;
+type AuditEntry = Database["public"]["Tables"]["admin_audit_logs"]["Row"];
+type ReportEntry =
+  Database["public"]["Functions"]["admin_list_reports"]["Returns"][number];
+type ChatRoomEntry =
+  Database["public"]["Functions"]["admin_list_chat_rooms"]["Returns"][number];
+type ChatMessageEntry =
+  Database["public"]["Functions"]["admin_read_chat_room"]["Returns"][number];
+type RoomIpEntry =
+  Database["public"]["Functions"]["admin_get_room_user_ips"]["Returns"][number];
+type BannedIpEntry =
+  Database["public"]["Functions"]["admin_list_banned_ips"]["Returns"][number];
+type ModerationTerm =
+  Database["public"]["Tables"]["moderation_terms"]["Row"];
+type BlockedContentTerm =
+  Database["public"]["Tables"]["blocked_content_terms"]["Row"];
+type ActivityDay =
+  Database["public"]["Functions"]["admin_get_activity_analytics"]["Returns"][number];
+type VisitorProfilePage =
+  Database["public"]["Functions"]["admin_list_visitor_profiles"]["Returns"];
+type VisitorProfileEntry = VisitorProfilePage["profiles"][number];
+type WanasTreePayload =
+  Database["public"]["Functions"]["admin_get_wanas_tree"]["Returns"];
+type WanasTreeBranch = WanasTreePayload["branches"][number];
+type DashboardTab =
+  | "overview"
+  | "admins"
+  | "activity"
+  | "visitors"
+  | "reports"
+  | "chats"
+  | "wanasTree"
+  | "bans";
+type ReportFilter = "all" | "pending" | "reviewed" | "dismissed";
+type ChatFilter = "all" | "active" | "ended";
+type VisitorAccountFilter = "all" | "username" | "guest";
+type VisitorAgeFilter =
+  | "all"
+  | "16-21"
+  | "22-28"
+  | "29-39"
+  | "40-49"
+  | "50-60";
+type VisitorSort = "newest" | "oldest" | "recentlyUpdated" | "nameAscending";
+type BanDuration = "24h" | "7d" | "permanent";
+type BanTarget = {
+  ipAddress: string;
+  userId: string | null;
+  roomId: string | null;
+  reportId: string | null;
+  description: string;
+};
+type DashboardLoadError = {
+  message: string;
+  diagnostic: string;
+};
+
+const VISITOR_PAGE_SIZE = 30;
+const VISITOR_AGE_RANGES: Exclude<VisitorAgeFilter, "all">[] = [
+  "16-21",
+  "22-28",
+  "29-39",
+  "40-49",
+  "50-60",
+];
+const VISITOR_SORT_OPTIONS: Record<
+  VisitorSort,
+  { sortBy: string; direction: "asc" | "desc" }
+> = {
+  newest: { sortBy: "created_at", direction: "desc" },
+  oldest: { sortBy: "created_at", direction: "asc" },
+  recentlyUpdated: { sortBy: "updated_at", direction: "desc" },
+  nameAscending: { sortBy: "display_name", direction: "asc" },
+};
+
+function isVisitorAgeFilter(value: string): value is VisitorAgeFilter {
+  return value === "all" || VISITOR_AGE_RANGES.some((age) => age === value);
+}
+
+function isVisitorSort(value: string): value is VisitorSort {
+  return Object.prototype.hasOwnProperty.call(VISITOR_SORT_OPTIONS, value);
+}
+
+function getDashboardErrorDetails(error: unknown) {
+  const getText = (key: string) => {
+    if (typeof error !== "object" || error === null) return "";
+    const value = Reflect.get(error, key);
+    return typeof value === "string" ? value : "";
+  };
+
+  return {
+    code: getText("code"),
+    message: getText("message") || (error instanceof Error ? error.message : ""),
+    details: getText("details"),
+    hint: getText("hint"),
+    name: getText("name") || (error instanceof Error ? error.name : ""),
+  };
+}
+
+function getAdminVerificationErrorMessage(error: unknown) {
+  const { code, message, details } = getDashboardErrorDetails(error);
+  const errorText = `${message} ${details}`;
+  const missingVisitorPermissionColumn =
+    /can_view_visitor_profiles/i.test(errorText) &&
+    (["42703", "PGRST204"].includes(code) ||
+      /column.*does not exist|schema cache/i.test(errorText));
+
+  if (missingVisitorPermissionColumn) {
+    return "قاعدة البيانات غير محدثة لصلاحيات لوحة الإدارة. أعد تنفيذ supabase/admin_dashboard.sql في Supabase SQL Editor ثم أعد المحاولة.";
+  }
+
+  return "تعذّر التحقق من صلاحيات لوحة الإدارة. تحقّق من تشخيص Supabase في وحدة التحكم.";
+}
+
+function getVisitorProfilesErrorMessage(error: unknown): DashboardLoadError {
+  const { code, message } = getDashboardErrorDetails(error);
+  const normalizedMessage = message.toLowerCase();
+
+  if (isMissingSupabaseObject(error)) {
+    return {
+      message: "ملفات الزوار غير مهيّأة. طبّق supabase/visitor_profiles.sql ثم supabase/admin_dashboard.sql.",
+      diagnostic: getDashboardErrorDiagnostic(error),
+    };
+  }
+
+  if (
+    code === "42501" ||
+    normalizedMessage.includes("permission denied") ||
+    normalizedMessage.includes("visitor profile viewing permission required")
+  ) {
+    return {
+      message: "صلاحية عرض ملفات الزوار مرفوضة. فعّل can_view_visitor_profiles لحساب المشرف.",
+      diagnostic: getDashboardErrorDiagnostic(error),
+    };
+  }
+
+  if (/failed to fetch|fetch failed|network/i.test(normalizedMessage)) {
+    return {
+      message: "تعذّر الاتصال بـ Supabase. تحقق من الشبكة وحالة الخدمة.",
+      diagnostic: getDashboardErrorDiagnostic(error),
+    };
+  }
+
+  return {
+    message: "تعذّر تحميل ملفات الزوار. تحقّق من قاعدة البيانات وصلاحية المشرف ثم أعد المحاولة.",
+    diagnostic: getDashboardErrorDiagnostic(error),
+  };
+}
+
+function getDashboardErrorDiagnostic(error: unknown) {
+  const { code, message, details, hint } = getDashboardErrorDetails(error);
+  return [
+    code && `code=${code}`,
+    message,
+    details,
+    hint,
+  ]
+    .filter(Boolean)
+    .join(" | ")
+    .replace(/\s+/g, " ")
+    .slice(0, 320);
+}
+
+function isVisitorProfilesPayload(value: unknown): value is VisitorProfilePage {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("total_count" in value) ||
+    typeof value.total_count !== "number" ||
+    !Number.isFinite(value.total_count) ||
+    !("filtered_count" in value) ||
+    typeof value.filtered_count !== "number" ||
+    !Number.isFinite(value.filtered_count) ||
+    !("profiles" in value) ||
+    !Array.isArray(value.profiles)
+  ) {
+    return false;
+  }
+
+  return value.profiles.every(
+    (profile) =>
+      typeof profile === "object" &&
+      profile !== null &&
+      "visitor_id" in profile &&
+      typeof profile.visitor_id === "string" &&
+      "gender" in profile &&
+      (profile.gender === "boy" || profile.gender === "girl") &&
+      "age_range" in profile &&
+      ["16-21", "22-28", "29-39", "40-49", "50-60"].includes(
+        String(profile.age_range),
+      ) &&
+      "show_name" in profile &&
+      typeof profile.show_name === "boolean" &&
+      "display_name" in profile &&
+      (typeof profile.display_name === "string" ||
+        profile.display_name === null) &&
+      "username" in profile &&
+      (typeof profile.username === "string" || profile.username === null) &&
+      "terms_accepted_at" in profile &&
+      typeof profile.terms_accepted_at === "string" &&
+      Number.isFinite(Date.parse(profile.terms_accepted_at)) &&
+      "created_at" in profile &&
+      typeof profile.created_at === "string" &&
+      Number.isFinite(Date.parse(profile.created_at)) &&
+      "updated_at" in profile &&
+      typeof profile.updated_at === "string" &&
+      Number.isFinite(Date.parse(profile.updated_at)) &&
+      (!("ip_address" in profile) ||
+        typeof profile.ip_address === "string" ||
+        profile.ip_address === null),
+  );
+}
+
+function isMissingSupabaseObject(error: unknown) {
+  const { code, message } = getDashboardErrorDetails(error);
+  return (
+    ["PGRST202", "PGRST203", "PGRST204", "PGRST205", "42883", "42P01", "42703"].includes(code) ||
+    /schema cache|does not exist|could not find (the )?(table|function)/i.test(message)
+  );
+}
+
+function isExpectedDashboardReadError(error: unknown) {
+  const { code, message, name } = getDashboardErrorDetails(error);
+  return (
+    !getDashboardErrorDiagnostic(error) ||
+    isMissingSupabaseObject(error) ||
+    ["42501", "PGRST301", "401", "403"].includes(code) ||
+    name === "AbortError" ||
+    message.includes("استجابة دالة شجرة وَنَس غير صالحة") ||
+    /permission denied|failed to fetch|fetch failed|network/i.test(message)
+  );
+}
+
+function logUnexpectedDashboardReadError(context: string, error: unknown) {
+  if (isExpectedDashboardReadError(error)) return;
+
+  console.error(
+    context,
+    getDashboardErrorDiagnostic(error) || "Supabase returned no error details.",
+  );
+}
+
+function isWanasTreePayload(value: unknown): value is WanasTreePayload {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("generated_at" in value) ||
+    typeof value.generated_at !== "string" ||
+    !Number.isFinite(Date.parse(value.generated_at)) ||
+    !("summary" in value) ||
+    typeof value.summary !== "object" ||
+    value.summary === null ||
+    !("branches" in value) ||
+    !Array.isArray(value.branches)
+  ) {
+    return false;
+  }
+
+  const summary = value.summary;
+  if (
+    !("waiting_count" in summary) ||
+    typeof summary.waiting_count !== "number" ||
+    !Number.isFinite(summary.waiting_count) ||
+    !("active_rooms" in summary) ||
+    typeof summary.active_rooms !== "number" ||
+    !Number.isFinite(summary.active_rooms) ||
+    !("exact_match_percentage" in summary) ||
+    (summary.exact_match_percentage !== null &&
+      (typeof summary.exact_match_percentage !== "number" ||
+        !Number.isFinite(summary.exact_match_percentage))) ||
+    !("average_wait_seconds" in summary) ||
+    (summary.average_wait_seconds !== null &&
+      (typeof summary.average_wait_seconds !== "number" ||
+        !Number.isFinite(summary.average_wait_seconds)))
+  ) {
+    return false;
+  }
+
+  return value.branches.every(
+    (branch) =>
+      typeof branch === "object" &&
+      branch !== null &&
+      "language_code" in branch &&
+      typeof branch.language_code === "string" &&
+      "country_code" in branch &&
+      typeof branch.country_code === "string" &&
+      "waiting_count" in branch &&
+      typeof branch.waiting_count === "number" &&
+      Number.isFinite(branch.waiting_count) &&
+      "active_rooms" in branch &&
+      typeof branch.active_rooms === "number" &&
+      Number.isFinite(branch.active_rooms) &&
+      "status" in branch &&
+      (branch.status === "waiting" ||
+        branch.status === "active" ||
+        branch.status === "both"),
+  );
+}
+
+function getWanasTreeErrorMessage(error: unknown): DashboardLoadError {
+  const { code, message } = getDashboardErrorDetails(error);
+  const normalizedMessage = message.toLowerCase();
+  const diagnostic = getDashboardErrorDiagnostic(error);
+
+  if (
+    code === "42501" ||
+    normalizedMessage.includes("permission denied") ||
+    normalizedMessage.includes("chat viewing permission required")
+  ) {
+    return {
+      message: "صلاحية عرض الشجرة مرفوضة. فعّل صلاحية عرض المحادثات (can_view_chats) لحساب المشرف.",
+      diagnostic,
+    };
+  }
+
+  if (code === "PGRST301" || code === "401" || code === "403") {
+    return {
+      message: "انتهت جلسة المشرف أو بيانات الدخول؛ سجّل الخروج ثم الدخول مجددًا.",
+      diagnostic,
+    };
+  }
+
+  if (
+    isMissingSupabaseObject(error) ||
+    normalizedMessage.includes("schema cache") ||
+    normalizedMessage.includes("admin_get_wanas_tree")
+  ) {
+    return {
+      message: "لم تُهيّأ دالة شجرة وَنَس في قاعدة البيانات. طبّق supabase/wanas_tree.sql بعد schema.sql وadmin_dashboard.sql، ثم أعد المحاولة.",
+      diagnostic,
+    };
+  }
+
+  if (normalizedMessage.includes("استجابة دالة شجرة وَنَس غير صالحة")) {
+    return {
+      message: "استجابة دالة شجرة وَنَس غير صالحة. تحقق من تطبيق ملف supabase/wanas_tree.sql.",
+      diagnostic,
+    };
+  }
+
+  if (normalizedMessage.includes("missing required environment variable")) {
+    return {
+      message: "إعدادات Supabase غير مكتملة. تحقق من NEXT_PUBLIC_SUPABASE_URL وNEXT_PUBLIC_SUPABASE_ANON_KEY.",
+      diagnostic,
+    };
+  }
+
+  if (
+    normalizedMessage.includes("failed to fetch") ||
+    normalizedMessage.includes("fetch failed") ||
+    normalizedMessage.includes("network")
+  ) {
+    return {
+      message: "تعذّر الاتصال بـ Supabase. تحقق من الشبكة وحالة الخدمة.",
+      diagnostic,
+    };
+  }
+
+  return {
+    message: diagnostic
+      ? "تعذّر تحميل شجرة وَنَس بسبب خطأ غير متوقع. راجع Console لمزيد من التفاصيل."
+      : "لم تُرجع Supabase تفاصيل الخطأ. تحقّق من تثبيت دالة الشجرة وصلاحية can_view_chats ثم أعد المحاولة.",
+    diagnostic,
+  };
+}
+
+function getBlockedTermsErrorMessage(error: unknown): DashboardLoadError {
+  const { code, message } = getDashboardErrorDetails(error);
+  const normalizedMessage = message.toLowerCase();
+
+  if (isMissingSupabaseObject(error)) {
+    return {
+      message: "جدول قواعد المحتوى المحظور غير مهيّأ. طبّق supabase/admin_dashboard.sql بعد supabase/schema.sql ثم أعد المحاولة.",
+      diagnostic: getDashboardErrorDiagnostic(error),
+    };
+  }
+
+  if (code === "42501" || normalizedMessage.includes("permission denied")) {
+    return {
+      message: "صلاحية إدارة إعدادات النظام مرفوضة. تحقّق من can_manage_settings وسياسات RLS لحساب المشرف.",
+      diagnostic: getDashboardErrorDiagnostic(error),
+    };
+  }
+
+  if (["PGRST301", "401", "403"].includes(code)) {
+    return {
+      message: "انتهت جلسة المشرف أو بيانات الدخول؛ سجّل الخروج ثم الدخول مجددًا.",
+      diagnostic: getDashboardErrorDiagnostic(error),
+    };
+  }
+
+  if (/failed to fetch|fetch failed|network/i.test(normalizedMessage)) {
+    return {
+      message: "تعذّر الاتصال بـ Supabase. تحقق من الشبكة وحالة الخدمة.",
+      diagnostic: getDashboardErrorDiagnostic(error),
+    };
+  }
+
+  return {
+    message: "تعذّر تحميل قواعد المحتوى المحظور. تحقّق من قاعدة البيانات وصلاحية can_manage_settings ثم أعد المحاولة.",
+    diagnostic: getDashboardErrorDiagnostic(error),
+  };
+}
+
+const PERMISSIONS: {
+  key: keyof AdminPermission;
+  label: string;
+}[] = [
+  { key: "can_view_chats", label: "عرض إحصاءات المحادثات" },
+  { key: "can_view_reports", label: "عرض البلاغات" },
+  { key: "can_ban_ips", label: "إدارة عناوين IP المحظورة" },
+  { key: "can_view_visitor_profiles", label: "عرض ملفات الزوار" },
+  { key: "can_manage_settings", label: "إدارة إعدادات النظام" },
+  { key: "can_manage_admins", label: "إدارة المشرفين" },
+];
+
+const STAT_LABELS = {
+  queue: "المتصلون في الطابور",
+  activeRooms: "الغرف النشطة",
+  conversations: "إجمالي المحادثات",
+  pendingReports: "البلاغات المعلقة",
+  bannedIps: "عناوين IP المحظورة",
+} as const;
+
+const ACTION_LABELS: Record<string, string> = {
+  insert: "إضافة",
+  update: "تعديل",
+  delete: "حذف",
+  view_list: "عرض قائمة",
+  read_messages: "قراءة رسائل",
+  view_participant_ips: "عرض عناوين IP للمشاركين",
+  force_end: "إنهاء إجباري للغرفة",
+  force_end_for_ip_ban: "إنهاء الغرفة بسبب حظر IP",
+  warn: "إرسال تحذير",
+};
+
+const TARGET_LABELS: Record<string, string> = {
+  admin_users: "مشرف",
+  banned_ips: "عنوان IP",
+  system_settings: "إعدادات النظام",
+  reports: "بلاغ",
+  chat_room: "غرفة محادثة",
+  chat_rooms: "غرف المحادثة",
+  moderation_terms: "عبارة مراجعة",
+};
+
+const REPORT_STATUS_LABELS: Record<string, string> = {
+  pending: "قيد المراجعة",
+  reviewed: "تمت المراجعة",
+  dismissed: "مرفوض",
+};
+
+const BAN_DURATION_LABELS: Record<BanDuration, string> = {
+  "24h": "24 ساعة",
+  "7d": "7 أيام",
+  permanent: "حظر دائم",
+};
+
+function formatDate(value: string, locale: string) {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function shortId(value: string) {
+  return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-5)}` : value;
+}
+
+function downloadCsv(
+  filename: string,
+  headers: string[],
+  rows: (string | number | null)[][],
+) {
+  const escapeCell = (value: string | number | null) => {
+    let text = value === null ? "" : String(value);
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  const csv = [headers, ...rows]
+    .map((row) => row.map(escapeCell).join(","))
+    .join("\r\n");
+  const blob = new Blob(["\uFEFF", csv], {
+    type: "text/csv;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function getAdminPermissions(admin: AdminUser): AdminPermission {
+  return {
+    can_view_chats: admin.can_view_chats,
+    can_view_reports: admin.can_view_reports,
+    can_ban_ips: admin.can_ban_ips,
+    can_manage_admins: admin.can_manage_admins,
+    can_manage_settings: admin.can_manage_settings,
+    can_view_visitor_profiles: admin.can_view_visitor_profiles,
+  };
+}
+
+function MessageTimeline({
+  messages,
+  firstUserId,
+  secondUserId,
+  firstLabel = "الطرف الأول",
+  secondLabel = "الطرف الثاني",
+}: {
+  messages: ChatMessageEntry[];
+  firstUserId: string;
+  secondUserId: string;
+  firstLabel?: string;
+  secondLabel?: string;
+}) {
+  const { locale, t } = useLocale();
+
+  if (messages.length === 0) {
+    return <div className={styles.emptyState}>{t("لا توجد رسائل محفوظة في هذه الغرفة.")}</div>;
+  }
+
+  return (
+    <div
+      className={styles.messageTimeline}
+      aria-label={t("سجل رسائل المحادثة")}
+    >
+      {messages.map((message) => {
+        const fromFirst = message.sender_id === firstUserId;
+        const fromSecond = message.sender_id === secondUserId;
+        const senderLabel = fromFirst
+          ? firstLabel
+          : fromSecond
+            ? secondLabel
+            : t("مشارك غير معروف");
+        return (
+          <article
+            className={`${styles.messageBubble} ${
+              fromFirst ? styles.messageBubbleFirst : styles.messageBubbleSecond
+            }`}
+            key={message.id}
+          >
+            <header>
+              <strong>{t(senderLabel)}</strong>
+              <bdi>{shortId(message.sender_id)}</bdi>
+            </header>
+            <p>{message.body}</p>
+            <time dateTime={message.created_at}>
+              {formatDate(message.created_at, locale)}
+            </time>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function DashboardClient() {
+  const { locale, t, path } = useLocale();
+  const translateDashboard = t;
+  const configured = isSupabaseConfigured();
+  const [admin, setAdmin] = useState<AdminUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState(configured);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageIsError, setMessageIsError] = useState(true);
+  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [stats, setStats] = useState<Record<keyof typeof STAT_LABELS, number | null>>({
+    queue: null,
+    activeRooms: null,
+    conversations: null,
+    pendingReports: null,
+    bannedIps: null,
+  });
+  const [runtimeMaintenanceMode, setRuntimeMaintenanceMode] = useState<boolean | null>(
+    null,
+  );
+  const [realtimeStatus, setRealtimeStatus] = useState<
+    "connecting" | "connected" | "disconnected"
+  >("connecting");
+  const [refreshRevision, setRefreshRevision] = useState(0);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
+  const [quickSearch, setQuickSearch] = useState("");
+  const [reportSoundEnabled, setReportSoundEnabled] = useState(false);
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [settingsLoading, setSettingsLoading] = useState(true);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsDraft, setSettingsDraft] = useState<SystemSettings>({
+    maintenance_mode: false,
+    announcement_text: "",
+    max_messages_per_minute: 30,
+    matchmaking_cooldown_seconds: 5,
+    matchmaking_fallback_delay_seconds: 15,
+    allow_any_country_fallback: true,
+  });
+  const [pendingMaintenanceMode, setPendingMaintenanceMode] = useState<
+    boolean | null
+  >(null);
+  const [admins, setAdmins] = useState<AdminUser[]>([]);
+  const [adminsLoading, setAdminsLoading] = useState(true);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [auditEmails, setAuditEmails] = useState<Record<string, string>>({});
+  const [auditLoading, setAuditLoading] = useState(true);
+  const [auditActionFilter, setAuditActionFilter] = useState("all");
+  const [editingAdminId, setEditingAdminId] = useState<string | null>(null);
+  const [permissionDraft, setPermissionDraft] = useState<AdminPermission | null>(
+    null,
+  );
+  const [savingAdminId, setSavingAdminId] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [reportFilter, setReportFilter] = useState<ReportFilter>("all");
+  const [reports, setReports] = useState<ReportEntry[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(true);
+  const [chatStatusFilter, setChatStatusFilter] = useState<ChatFilter>("all");
+  const [roomSearchDraft, setRoomSearchDraft] = useState("");
+  const [roomSearchApplied, setRoomSearchApplied] = useState("");
+  const [chatRooms, setChatRooms] = useState<ChatRoomEntry[]>([]);
+  const [chatRoomsLoading, setChatRoomsLoading] = useState(true);
+  const [selectedRoom, setSelectedRoom] = useState<ChatRoomEntry | null>(null);
+  const [selectedRoomMessages, setSelectedRoomMessages] = useState<
+    ChatMessageEntry[]
+  >([]);
+  const [selectedRoomIps, setSelectedRoomIps] = useState<RoomIpEntry[]>([]);
+  const [selectedRoomLoading, setSelectedRoomLoading] = useState(false);
+  const [reviewRoom, setReviewRoom] = useState<ReportEntry | null>(null);
+  const [reviewMessages, setReviewMessages] = useState<ChatMessageEntry[]>([]);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [warningReport, setWarningReport] = useState<ReportEntry | null>(null);
+  const [warningTextOverride, setWarningTextOverride] = useState<string | null>(
+    null,
+  );
+  const warningText =
+    warningTextOverride ??
+    translateDashboard(
+      "تم رصد سلوك مخالف لإرشادات وَنَس. يرجى الالتزام بآداب الحوار لتجنب تقييد الوصول.",
+    );
+  const setWarningText = setWarningTextOverride;
+  const [warningSaving, setWarningSaving] = useState(false);
+  const [banTarget, setBanTarget] = useState<BanTarget | null>(null);
+  const [banReason, setBanReason] = useState("");
+  const [banDuration, setBanDuration] = useState<BanDuration>("24h");
+  const [banSaving, setBanSaving] = useState(false);
+  const [bannedIps, setBannedIps] = useState<BannedIpEntry[]>([]);
+  const [bannedIpsLoading, setBannedIpsLoading] = useState(true);
+  const [unbanningIp, setUnbanningIp] = useState<string | null>(null);
+  const [manualIp, setManualIp] = useState("");
+  const [manualReason, setManualReason] = useState("");
+  const [manualDuration, setManualDuration] = useState<BanDuration>("24h");
+  const [terms, setTerms] = useState<ModerationTerm[]>([]);
+  const [termsLoading, setTermsLoading] = useState(true);
+  const [blockedTerms, setBlockedTerms] = useState<BlockedContentTerm[]>([]);
+  const [blockedTermsLoading, setBlockedTermsLoading] = useState(true);
+  const [blockedTermsError, setBlockedTermsError] =
+    useState<DashboardLoadError | null>(null);
+  const [newTerm, setNewTerm] = useState("");
+  const [newBlockedPattern, setNewBlockedPattern] = useState("");
+  const [newBlockedMatchType, setNewBlockedMatchType] = useState<
+    "phrase" | "link"
+  >("phrase");
+  const [blockedTermSaving, setBlockedTermSaving] = useState(false);
+  const [togglingBlockedTermId, setTogglingBlockedTermId] = useState<
+    string | null
+  >(null);
+  const [termSaving, setTermSaving] = useState(false);
+  const [deletingTermId, setDeletingTermId] = useState<string | null>(null);
+  const [reportStatusSavingId, setReportStatusSavingId] = useState<string | null>(
+    null,
+  );
+  const [endingRoom, setEndingRoom] = useState(false);
+  const [analytics, setAnalytics] = useState<ActivityDay[]>([]);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [visitorProfiles, setVisitorProfiles] = useState<VisitorProfileEntry[]>([]);
+  const [visitorProfilesLoading, setVisitorProfilesLoading] = useState(false);
+  const [visitorProfilesError, setVisitorProfilesError] =
+    useState<DashboardLoadError | null>(null);
+  const [visitorProfilesTotal, setVisitorProfilesTotal] = useState(0);
+  const [visitorProfilesFiltered, setVisitorProfilesFiltered] = useState(0);
+  const [visitorSearchDraft, setVisitorSearchDraft] = useState("");
+  const [visitorSearch, setVisitorSearch] = useState("");
+  const [visitorAccountFilter, setVisitorAccountFilter] =
+    useState<VisitorAccountFilter>("all");
+  const [visitorAgeFilter, setVisitorAgeFilter] =
+    useState<VisitorAgeFilter>("all");
+  const [visitorSort, setVisitorSort] = useState<VisitorSort>("newest");
+  const [visitorPage, setVisitorPage] = useState(0);
+  const [wanasTree, setWanasTree] = useState<WanasTreePayload | null>(null);
+  const [wanasTreeLoading, setWanasTreeLoading] = useState(true);
+  const [wanasTreeError, setWanasTreeError] =
+    useState<DashboardLoadError | null>(null);
+  const settingsDirtyRef = useRef(false);
+  const reportSoundEnabledRef = useRef(false);
+  const reportAudioContextRef = useRef<AudioContext | null>(null);
+  const previousPendingReportsRef = useRef<number | null>(null);
+  const statsRequestRef = useRef(0);
+  const reportsRequestRef = useRef(0);
+  const roomsRequestRef = useRef(0);
+  const bansRequestRef = useRef(0);
+  const termsRequestRef = useRef(0);
+  const blockedTermsRequestRef = useRef(0);
+  const visitorProfilesRequestRef = useRef(0);
+  const messagesRequestRef = useRef(0);
+  const treeRequestRef = useRef(0);
+  const treeLoadedRef = useRef(false);
+  const dashboardContextRef = useRef({
+    activeTab,
+    chatStatusFilter,
+    roomSearchApplied,
+    reportFilter,
+  });
+
+  const canManageAdmins =
+    admin?.role === "super_admin" || admin?.can_manage_admins === true;
+  const canViewChats =
+    admin?.role === "super_admin" || admin?.can_view_chats === true;
+  const canViewReports =
+    admin?.role === "super_admin" || admin?.can_view_reports === true;
+  const canBanIps = admin?.role === "super_admin" || admin?.can_ban_ips === true;
+  const canManageSettings =
+    admin?.role === "super_admin" || admin?.can_manage_settings === true;
+  const canViewVisitorProfiles =
+    admin?.role === "super_admin" ||
+    admin?.can_view_visitor_profiles === true;
+  const canSeeAudit = canManageAdmins;
+  const todayAnalytics = analytics[analytics.length - 1];
+  const weeklyConversationCount = analytics.reduce(
+    (total, entry) => total + (entry.conversations ?? 0),
+    0,
+  );
+  const weeklyReportCount = analytics.reduce(
+    (total, entry) => total + (entry.reports ?? 0),
+    0,
+  );
+  const maximumDailyActivity = Math.max(
+    1,
+    ...analytics.flatMap((entry) => [
+      entry.conversations ?? 0,
+      entry.reports ?? 0,
+    ]),
+  );
+  const filteredReports = reports.filter((report) => {
+    const query = quickSearch.trim().toLocaleLowerCase();
+    return (
+      !query ||
+      [
+        report.id,
+        report.room_id,
+        report.reported_user_id,
+        report.reporter_id,
+        report.reason,
+      ].some((value) => value.toLocaleLowerCase().includes(query))
+    );
+  });
+  const filteredRooms = chatRooms.filter((room) => {
+    const query = quickSearch.trim().toLocaleLowerCase();
+    return !query || room.room_id.toLocaleLowerCase().includes(query);
+  });
+  const filteredBannedIps = bannedIps.filter((entry) => {
+    const query = quickSearch.trim().toLocaleLowerCase();
+    return (
+      !query ||
+      [entry.ip_address, entry.reason, entry.banned_by_email ?? ""].some((value) =>
+        value.toLocaleLowerCase().includes(query),
+      )
+    );
+  });
+  const filteredAdmins = admins.filter((entry) => {
+    const query = quickSearch.trim().toLocaleLowerCase();
+    return (
+      !query ||
+      [entry.email, entry.user_id, entry.role].some((value) =>
+        value.toLocaleLowerCase().includes(query),
+      )
+    );
+  });
+  const filteredAuditEntries = auditEntries.filter((entry) => {
+    const query = quickSearch.trim().toLocaleLowerCase();
+    return (
+      (auditActionFilter === "all" || entry.action === auditActionFilter) &&
+      (!query ||
+        [
+          entry.action,
+          entry.target_type,
+          entry.target_id,
+          auditEmails[entry.admin_id] ?? "",
+          JSON.stringify(entry.details) ?? "",
+        ].some((value) => value.toLocaleLowerCase().includes(query)))
+    );
+  });
+  const navItems = useMemo(
+    () => [
+      { id: "overview" as const, label: translateDashboard("نظرة عامة"), icon: LayoutDashboard },
+      ...(canViewChats
+        ? [{ id: "chats" as const, label: translateDashboard("المحادثات"), icon: MessageCircle }]
+        : []),
+      ...(canViewChats
+        ? [{ id: "wanasTree" as const, label: translateDashboard("شجرة وَنَس"), icon: GitBranch }]
+        : []),
+      ...(canViewReports
+        ? [{ id: "reports" as const, label: translateDashboard("الشكاوى والإبلاغات"), icon: Flag }]
+        : []),
+      ...(canBanIps
+        ? [{ id: "bans" as const, label: translateDashboard("حظر IP"), icon: Ban }]
+        : []),
+      ...(canManageAdmins
+        ? [{ id: "admins" as const, label: translateDashboard("المشرفون"), icon: Users }]
+        : []),
+      ...(canViewVisitorProfiles
+        ? [{ id: "visitors" as const, label: translateDashboard("ملفات الزوار"), icon: UserRound }]
+        : []),
+      ...(canSeeAudit
+        ? [{ id: "activity" as const, label: translateDashboard("سجل النشاط"), icon: ScrollText }]
+        : []),
+    ],
+    [
+      canBanIps,
+      canManageAdmins,
+      canSeeAudit,
+      canViewVisitorProfiles,
+      canViewChats,
+      canViewReports,
+      translateDashboard,
+    ],
+  );
+
+  const playReportAlert = useCallback(() => {
+    if (!reportSoundEnabledRef.current) return;
+
+    try {
+      if (typeof window.AudioContext === "undefined") return;
+      const context =
+        reportAudioContextRef.current ?? new window.AudioContext();
+      reportAudioContextRef.current = context;
+
+      const playTone = () => {
+        if (!reportSoundEnabledRef.current) return;
+
+        const oscillator = context.createOscillator();
+        const volume = context.createGain();
+        const startedAt = context.currentTime;
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(740, startedAt);
+        oscillator.frequency.setValueAtTime(988, startedAt + 0.12);
+        volume.gain.setValueAtTime(0.0001, startedAt);
+        volume.gain.exponentialRampToValueAtTime(0.055, startedAt + 0.025);
+        volume.gain.exponentialRampToValueAtTime(0.0001, startedAt + 0.32);
+        oscillator.connect(volume);
+        volume.connect(context.destination);
+        oscillator.onended = () => {
+          oscillator.disconnect();
+          volume.disconnect();
+        };
+        oscillator.start(startedAt);
+        oscillator.stop(startedAt + 0.34);
+      };
+
+      if (context.state === "suspended") {
+        void context.resume().then(playTone).catch((error: unknown) => {
+          console.error("Could not resume the report alert audio", error);
+          setMessage("تعذّر تشغيل الصوت؛ تحقق من إعدادات الصوت في المتصفح.");
+          setMessageIsError(true);
+        });
+      } else {
+        playTone();
+      }
+    } catch (error) {
+      console.error("Could not play the report alert", error);
+      setMessage("تعذّر تشغيل التنبيه الصوتي.");
+      setMessageIsError(true);
+    }
+  }, []);
+
+  const verifyAdmin = useCallback(async (userId: string) => {
+    const client = getSupabaseClient();
+    const { data: profile, error } = await client
+      .from("admin_users")
+      .select(
+        "user_id,email,role,can_view_chats,can_view_reports,can_ban_ips,can_manage_admins,can_manage_settings,can_view_visitor_profiles,is_active,created_at",
+      )
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error) {
+      const { code, message, details } = getDashboardErrorDetails(error);
+      console.error("Could not verify dashboard permissions", {
+        code,
+        message,
+        details,
+      });
+    }
+
+    if (error || !profile || !profile.is_active) {
+      const { error: signOutError } = await client.auth.signOut({
+        scope: "local",
+      });
+      if (signOutError) {
+        console.error("Could not clear the unauthorized dashboard session", signOutError);
+      }
+      visitorProfilesRequestRef.current += 1;
+      setVisitorProfiles([]);
+      setVisitorProfilesTotal(0);
+      setVisitorProfilesFiltered(0);
+      setVisitorProfilesLoading(false);
+      setVisitorProfilesError(null);
+      setAdmin(null);
+      setMessage(
+        error
+          ? getAdminVerificationErrorMessage(error)
+          : "غير مصرح لك بالوصول",
+      );
+      setMessageIsError(true);
+      return false;
+    }
+
+    previousPendingReportsRef.current = null;
+    treeRequestRef.current += 1;
+    treeLoadedRef.current = false;
+    setWanasTree(null);
+    setWanasTreeLoading(true);
+    setWanasTreeError(null);
+    visitorProfilesRequestRef.current += 1;
+    setVisitorProfiles([]);
+    setVisitorProfilesTotal(0);
+    setVisitorProfilesFiltered(0);
+    setVisitorProfilesLoading(false);
+    setVisitorProfilesError(null);
+    setAdmin(profile);
+    setActiveTab("overview");
+    setStatsLoading(true);
+    setSettingsLoading(true);
+    setAdminsLoading(true);
+    setAuditLoading(true);
+    setRealtimeStatus("connecting");
+    setMessage("");
+    setMessageIsError(false);
+    return true;
+  }, []);
+
+  const loadReports = useCallback(
+    async (filter: ReportFilter) => {
+      if (!canViewReports) return;
+      const requestId = ++reportsRequestRef.current;
+      try {
+        const { data, error } = await getSupabaseClient().rpc(
+          "admin_list_reports",
+          { p_status: filter },
+        );
+        if (error) throw error;
+        if (requestId === reportsRequestRef.current) setReports(data);
+      } catch (error) {
+        logUnexpectedDashboardReadError("Could not load reports", error);
+        if (requestId === reportsRequestRef.current) {
+          setMessage("تعذّر تحميل البلاغات.");
+          setMessageIsError(true);
+        }
+      } finally {
+        if (requestId === reportsRequestRef.current) setReportsLoading(false);
+      }
+    },
+    [canViewReports],
+  );
+
+  const loadChatRooms = useCallback(
+    async (search: string, filter: ChatFilter) => {
+      if (!canViewChats) return;
+      const requestId = ++roomsRequestRef.current;
+      try {
+        const { data, error } = await getSupabaseClient().rpc(
+          "admin_list_chat_rooms",
+          { p_search: search.trim() || null, p_status: filter },
+        );
+        if (error) throw error;
+        if (requestId === roomsRequestRef.current) setChatRooms(data);
+      } catch (error) {
+        logUnexpectedDashboardReadError("Could not load chat rooms", error);
+        if (requestId === roomsRequestRef.current) {
+          setMessage("تعذّر تحميل المحادثات.");
+          setMessageIsError(true);
+        }
+      } finally {
+        if (requestId === roomsRequestRef.current) setChatRoomsLoading(false);
+      }
+    },
+    [canViewChats],
+  );
+
+  const loadBannedIps = useCallback(async () => {
+    if (!canBanIps) return;
+    const requestId = ++bansRequestRef.current;
+    try {
+      const { data, error } = await getSupabaseClient().rpc(
+        "admin_list_banned_ips",
+      );
+      if (error) throw error;
+      if (requestId === bansRequestRef.current) setBannedIps(data);
+    } catch (error) {
+      logUnexpectedDashboardReadError("Could not load IP bans", error);
+      if (requestId === bansRequestRef.current) {
+        setMessage("تعذّر تحميل قائمة عناوين IP المحظورة.");
+        setMessageIsError(true);
+      }
+    } finally {
+      if (requestId === bansRequestRef.current) setBannedIpsLoading(false);
+    }
+  }, [canBanIps]);
+
+  const loadWanasTree = useCallback(async () => {
+    if (!canViewChats) return;
+
+    const requestId = ++treeRequestRef.current;
+    if (!treeLoadedRef.current) setWanasTreeLoading(true);
+    try {
+      const { data, error } = await getSupabaseClient().rpc(
+        "admin_get_wanas_tree",
+      );
+      if (error) throw error;
+      if (!isWanasTreePayload(data)) {
+        throw new Error("استجابة دالة شجرة وَنَس غير صالحة. تحقق من تطبيق ملف supabase/wanas_tree.sql.");
+      }
+      if (requestId === treeRequestRef.current) {
+        setWanasTree(data);
+        setWanasTreeError(null);
+        treeLoadedRef.current = true;
+      }
+    } catch (error) {
+      if (requestId !== treeRequestRef.current) return;
+      logUnexpectedDashboardReadError(
+        "Could not load WANAS Tree statistics",
+        error,
+      );
+      setWanasTreeError(getWanasTreeErrorMessage(error));
+    } finally {
+      if (requestId === treeRequestRef.current) setWanasTreeLoading(false);
+    }
+  }, [canViewChats]);
+
+  const loadBlockedTerms = useCallback(async () => {
+    if (!canManageSettings) return;
+
+    const requestId = ++blockedTermsRequestRef.current;
+    setBlockedTermsLoading(true);
+    setBlockedTermsError(null);
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("blocked_content_terms")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      if (requestId === blockedTermsRequestRef.current) {
+        setBlockedTerms(data ?? []);
+      }
+    } catch (error) {
+      if (requestId !== blockedTermsRequestRef.current) return;
+      logUnexpectedDashboardReadError(
+        "Could not load blocked content patterns",
+        error,
+      );
+      setBlockedTerms([]);
+      setBlockedTermsError(getBlockedTermsErrorMessage(error));
+    } finally {
+      if (requestId === blockedTermsRequestRef.current) {
+        setBlockedTermsLoading(false);
+      }
+    }
+  }, [canManageSettings]);
+
+  const loadVisitorProfiles = useCallback(async () => {
+    if (!canViewVisitorProfiles) return;
+
+    const requestId = ++visitorProfilesRequestRef.current;
+    const sort = VISITOR_SORT_OPTIONS[visitorSort];
+    setVisitorProfilesLoading(true);
+    setVisitorProfilesError(null);
+
+    try {
+      const { data, error } = await getSupabaseClient().rpc(
+        "admin_list_visitor_profiles",
+        {
+          p_search: visitorSearch || null,
+          p_account_type: visitorAccountFilter,
+          p_age_range: visitorAgeFilter === "all" ? null : visitorAgeFilter,
+          p_sort_by: sort.sortBy,
+          p_sort_direction: sort.direction,
+          p_page_size: VISITOR_PAGE_SIZE,
+          p_offset: visitorPage * VISITOR_PAGE_SIZE,
+        },
+      );
+      if (error) throw error;
+      if (!isVisitorProfilesPayload(data)) {
+        throw new Error("Visitor profile RPC returned an invalid response.");
+      }
+
+      if (requestId === visitorProfilesRequestRef.current) {
+        setVisitorProfiles(data.profiles);
+        setVisitorProfilesTotal(data.total_count);
+        setVisitorProfilesFiltered(data.filtered_count);
+      }
+    } catch (error) {
+      if (requestId !== visitorProfilesRequestRef.current) return;
+      logUnexpectedDashboardReadError(
+        "Could not load visitor profiles",
+        error,
+      );
+      setVisitorProfiles([]);
+      setVisitorProfilesError(getVisitorProfilesErrorMessage(error));
+    } finally {
+      if (requestId === visitorProfilesRequestRef.current) {
+        setVisitorProfilesLoading(false);
+      }
+    }
+  }, [
+    canViewVisitorProfiles,
+    visitorAccountFilter,
+    visitorAgeFilter,
+    visitorPage,
+    visitorSearch,
+    visitorSort,
+  ]);
+
+  const readChatMessages = useCallback(
+    async (roomId: string) => {
+      if (!canViewChats) {
+        throw new Error("Chat viewing permission required.");
+      }
+      const { data, error } = await getSupabaseClient().rpc(
+        "admin_read_chat_room",
+        { p_room_id: roomId },
+      );
+      if (error) throw error;
+      return data;
+    },
+    [canViewChats],
+  );
+
+  const refreshStats = useCallback(async () => {
+    if (!admin) return;
+    const requestId = ++statsRequestRef.current;
+    try {
+      const { data, error } = await getSupabaseClient().rpc(
+        "admin_get_dashboard_stats",
+      );
+      if (error) throw error;
+      const result = data[0];
+      if (!result) throw new Error("Dashboard statistics were not returned.");
+      if (requestId !== statsRequestRef.current) return;
+      const previousPendingReports = previousPendingReportsRef.current;
+      if (
+        canViewReports &&
+        previousPendingReports !== null &&
+        result.pending_reports !== null &&
+        result.pending_reports > previousPendingReports
+      ) {
+        playReportAlert();
+      }
+      if (canViewReports) {
+        previousPendingReportsRef.current = result.pending_reports;
+      }
+      setStats({
+        queue: result.queue_count,
+        activeRooms: result.active_rooms,
+        conversations: result.total_conversations,
+        pendingReports: result.pending_reports,
+        bannedIps: result.active_bans,
+      });
+      setRuntimeMaintenanceMode(result.maintenance_mode);
+      setLastRefreshedAt(new Date());
+    } catch (error) {
+      if (requestId !== statsRequestRef.current) return;
+      logUnexpectedDashboardReadError(
+        "Could not load dashboard statistics",
+        error,
+      );
+      setMessage("تعذّر تحميل الإحصاءات. تحقق من صلاحيات قاعدة البيانات.");
+      setMessageIsError(true);
+    } finally {
+      if (requestId === statsRequestRef.current) setStatsLoading(false);
+    }
+  }, [admin, canViewReports, playReportAlert]);
+
+  useEffect(() => {
+    if (!configured) return;
+
+    let active = true;
+    const client = getSupabaseClient();
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" && active) {
+        setAdmin(null);
+        setActiveTab("overview");
+        visitorProfilesRequestRef.current += 1;
+        setVisitorProfiles([]);
+        setVisitorProfilesTotal(0);
+        setVisitorProfilesFiltered(0);
+        setVisitorProfilesLoading(false);
+        setVisitorProfilesError(null);
+        treeRequestRef.current += 1;
+        treeLoadedRef.current = false;
+        setWanasTree(null);
+        setWanasTreeLoading(true);
+        setWanasTreeError(null);
+      }
+    });
+
+    async function restoreSession() {
+      try {
+        const {
+          data: { session },
+          error,
+        } = await client.auth.getSession();
+        if (error) throw error;
+        if (!active) return;
+        if (session?.user.id) {
+          await verifyAdmin(session.user.id);
+        }
+      } catch (error) {
+        console.error("Could not restore the dashboard session", error);
+        if (active) {
+          setMessage("تعذّر التحقق من الجلسة. حاول تسجيل الدخول مجددًا.");
+          setMessageIsError(true);
+        }
+      } finally {
+        if (active) setCheckingSession(false);
+      }
+    }
+
+    void restoreSession();
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [configured, verifyAdmin]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const savedSound = window.localStorage.getItem(
+          "wanas-admin-report-sound",
+        );
+        const soundEnabled = savedSound === "enabled";
+        reportSoundEnabledRef.current = soundEnabled;
+        setReportSoundEnabled(soundEnabled);
+      } catch (error) {
+        console.error("Could not read dashboard display preferences", error);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(
+    () => () => {
+      const context = reportAudioContextRef.current;
+      reportAudioContextRef.current = null;
+      if (context && context.state !== "closed") void context.close();
+    },
+    [],
+  );
+
+  const toggleReportSound = () => {
+    const nextEnabled = !reportSoundEnabled;
+    if (nextEnabled) {
+      try {
+        if (typeof window.AudioContext === "undefined") {
+          throw new Error("Web Audio API is not supported.");
+        }
+        const context =
+          reportAudioContextRef.current ?? new window.AudioContext();
+        reportAudioContextRef.current = context;
+        if (context.state === "suspended") {
+          void context.resume().catch((error: unknown) => {
+            console.error("Could not enable the report alert audio", error);
+            setMessage("تعذّر تفعيل الصوت؛ تحقق من إعدادات المتصفح.");
+            setMessageIsError(true);
+          });
+        }
+      } catch (error) {
+        console.error("Could not initialize the report alert audio", error);
+        setMessage("تعذّر تفعيل التنبيه الصوتي على هذا المتصفح.");
+        setMessageIsError(true);
+        return;
+      }
+    }
+
+    reportSoundEnabledRef.current = nextEnabled;
+    setReportSoundEnabled(nextEnabled);
+    try {
+      window.localStorage.setItem(
+        "wanas-admin-report-sound",
+        nextEnabled ? "enabled" : "muted",
+      );
+    } catch (error) {
+      console.error("Could not save the report alert preference", error);
+      setMessage("تغيّر الصوت لهذه الجلسة، لكن تعذّر حفظ الاختيار على الجهاز.");
+      setMessageIsError(true);
+    }
+  };
+
+  useEffect(() => {
+    if (!admin) return;
+
+    const timer = window.setTimeout(() => {
+      void refreshStats();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [admin, refreshRevision, refreshStats]);
+
+  useEffect(() => {
+    if (!admin || activeTab !== "overview") return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const { data, error } = await getSupabaseClient().rpc(
+            "admin_get_activity_analytics",
+          );
+          if (error) throw error;
+          if (active) setAnalytics(data);
+        } catch (error) {
+          logUnexpectedDashboardReadError(
+            "Could not load dashboard activity analytics",
+            error,
+          );
+          if (active) {
+            setMessage("تعذّر تحميل تحليلات النشاط.");
+            setMessageIsError(true);
+          }
+        } finally {
+          if (active) setAnalyticsLoading(false);
+        }
+      })();
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, admin, refreshRevision]);
+
+  useEffect(() => {
+    if (!admin) return;
+
+    let active = true;
+
+    async function loadSettings() {
+      const { data, error } = await getSupabaseClient()
+        .from("system_settings")
+        .select(
+          "maintenance_mode,announcement_text,max_messages_per_minute,matchmaking_cooldown_seconds,matchmaking_fallback_delay_seconds,allow_any_country_fallback",
+        )
+        .eq("singleton", true)
+        .maybeSingle();
+
+      if (error) {
+        logUnexpectedDashboardReadError("Could not load system settings", error);
+        if (active) {
+          setMessage("تعذّر تحميل إعدادات النظام.");
+          setMessageIsError(true);
+        }
+      } else if (active && data) {
+        setSettings(data);
+        setRuntimeMaintenanceMode(data.maintenance_mode);
+        if (canManageSettings && !settingsDirtyRef.current) {
+          setSettingsDraft(data);
+        }
+      } else if (active) {
+        if (canManageSettings) {
+          setMessage("إعدادات النظام غير موجودة؛ طبّق ملف admin_dashboard.sql.");
+          setMessageIsError(true);
+        }
+      }
+
+      if (active) setSettingsLoading(false);
+    }
+
+    void loadSettings();
+    return () => {
+      active = false;
+    };
+  }, [admin, canManageSettings, refreshRevision]);
+
+  useEffect(() => {
+    dashboardContextRef.current = {
+      activeTab,
+      chatStatusFilter,
+      roomSearchApplied,
+      reportFilter,
+    };
+  }, [activeTab, chatStatusFilter, roomSearchApplied, reportFilter]);
+
+  useEffect(() => {
+    if (!admin) return;
+
+    let active = true;
+    const client = getSupabaseClient();
+    const refreshTimers = new Map<string, number>();
+    const scheduleRefresh = (key: string, callback: () => void) => {
+      const previousTimer = refreshTimers.get(key);
+      if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+      refreshTimers.set(
+        key,
+        window.setTimeout(() => {
+          refreshTimers.delete(key);
+          callback();
+        }, 180),
+      );
+    };
+    const subscriptions: {
+      topic: string;
+      event: string;
+      onMessage: () => void;
+    }[] = [
+      {
+        topic: "wanas:admin-dashboard",
+        event: "status_changed",
+        onMessage: () =>
+          scheduleRefresh("status", () => void refreshStats()),
+      },
+    ];
+
+    if (canViewChats) {
+      subscriptions.push({
+        topic: "wanas:admin-chats",
+        event: "dashboard_changed",
+        onMessage: () =>
+          scheduleRefresh("chats", () => {
+          const context = dashboardContextRef.current;
+          void refreshStats();
+          if (context.activeTab === "chats") {
+            void loadChatRooms(
+              context.roomSearchApplied,
+              context.chatStatusFilter,
+            );
+          }
+          if (context.activeTab === "reports") {
+            void loadReports(context.reportFilter);
+          }
+          if (context.activeTab === "wanasTree") {
+            void loadWanasTree();
+          }
+          }),
+      });
+    }
+    if (canViewReports) {
+      subscriptions.push({
+        topic: "wanas:admin-reports",
+        event: "dashboard_changed",
+        onMessage: () =>
+          scheduleRefresh("reports", () => {
+          const context = dashboardContextRef.current;
+          void refreshStats();
+          if (context.activeTab === "reports") {
+            void loadReports(context.reportFilter);
+          }
+          }),
+      });
+    }
+    if (canBanIps) {
+      subscriptions.push({
+        topic: "wanas:admin-bans",
+        event: "dashboard_changed",
+        onMessage: () =>
+          scheduleRefresh("bans", () => {
+          const context = dashboardContextRef.current;
+          void refreshStats();
+          if (context.activeTab === "bans") void loadBannedIps();
+          }),
+      });
+    }
+    if (canManageSettings) {
+      subscriptions.push({
+        topic: "wanas:admin-settings",
+        event: "settings_changed",
+        onMessage: () =>
+          scheduleRefresh("settings", () => {
+          void refreshStats();
+          void getSupabaseClient()
+            .from("system_settings")
+              .select(
+                "maintenance_mode,announcement_text,max_messages_per_minute,matchmaking_cooldown_seconds,matchmaking_fallback_delay_seconds,allow_any_country_fallback",
+              )
+            .eq("singleton", true)
+            .maybeSingle()
+            .then(({ data, error }) => {
+              if (error) {
+                logUnexpectedDashboardReadError(
+                  "Could not refresh system settings",
+                  error,
+                );
+                setMessage("تعذّر تحديث إعدادات النظام لحظيًا.");
+                setMessageIsError(true);
+                return;
+              }
+              if (!data) return;
+              setSettings(data);
+              if (!settingsDirtyRef.current) setSettingsDraft(data);
+              if (dashboardContextRef.current.activeTab === "overview") {
+                void loadBlockedTerms();
+              }
+            });
+          }),
+      });
+    }
+    if (canManageAdmins) {
+      subscriptions.push(
+        {
+          topic: "wanas:admin-admins",
+          event: "dashboard_changed",
+          onMessage: () =>
+            scheduleRefresh("admins", () => {
+            if (dashboardContextRef.current.activeTab === "admins") {
+              setRefreshRevision((revision) => revision + 1);
+            }
+            }),
+        },
+        {
+          topic: "wanas:admin-audit",
+          event: "dashboard_changed",
+          onMessage: () =>
+            scheduleRefresh("audit", () => {
+            if (dashboardContextRef.current.activeTab === "activity") {
+              setRefreshRevision((revision) => revision + 1);
+            }
+            }),
+        },
+      );
+    }
+
+    const connectedTopics = new Set<string>();
+    const channels: ReturnType<typeof client.channel>[] = [];
+    for (const subscription of subscriptions) {
+      const channel = client
+        .channel(subscription.topic, { config: { private: true } })
+        .on<{ source?: string }>(
+          "broadcast",
+          { event: subscription.event },
+          () => subscription.onMessage(),
+        )
+        .subscribe((status, error) => {
+          if (!active) return;
+          if (status === "SUBSCRIBED") {
+            connectedTopics.add(subscription.topic);
+            if (connectedTopics.size === subscriptions.length) {
+              setRealtimeStatus("connected");
+            }
+          } else if (
+            status === "CHANNEL_ERROR" ||
+            status === "TIMED_OUT" ||
+            status === "CLOSED"
+          ) {
+            logUnexpectedDashboardReadError(
+              `Dashboard Realtime subscription failed for ${subscription.topic}`,
+              error,
+            );
+            setRealtimeStatus("disconnected");
+          }
+        });
+      channels.push(channel);
+    }
+
+    return () => {
+      active = false;
+      for (const timer of refreshTimers.values()) window.clearTimeout(timer);
+      for (const channel of channels) {
+        void client.removeChannel(channel);
+      }
+    };
+  }, [
+    admin,
+    canBanIps,
+    canManageAdmins,
+    canManageSettings,
+    chatStatusFilter,
+    canViewChats,
+    canViewReports,
+    loadBannedIps,
+    loadBlockedTerms,
+    loadChatRooms,
+    loadReports,
+    loadWanasTree,
+    refreshStats,
+  ]);
+
+  useEffect(() => {
+    if (!admin || !canViewChats || activeTab !== "wanasTree") return;
+
+    const initialRefresh = window.setTimeout(() => {
+      void loadWanasTree();
+    }, 0);
+    const timer = window.setInterval(() => {
+      void loadWanasTree();
+    }, 15_000);
+
+    return () => {
+      window.clearTimeout(initialRefresh);
+      window.clearInterval(timer);
+      treeRequestRef.current += 1;
+    };
+  }, [activeTab, admin, canViewChats, loadWanasTree, refreshRevision]);
+
+  useEffect(() => {
+    if (!admin || !canManageAdmins || activeTab !== "admins") return;
+
+    let active = true;
+
+    async function loadAdmins() {
+      const { data, error } = await getSupabaseClient()
+        .from("admin_users")
+        .select(
+          "user_id,email,role,can_view_chats,can_view_reports,can_ban_ips,can_manage_admins,can_manage_settings,can_view_visitor_profiles,is_active,created_at",
+        )
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        logUnexpectedDashboardReadError("Could not load admin accounts", error);
+        if (active) {
+          setMessage("تعذّر تحميل قائمة المشرفين.");
+          setMessageIsError(true);
+        }
+      } else if (active) {
+        setAdmins(data);
+      }
+      if (active) setAdminsLoading(false);
+    }
+
+    void loadAdmins();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, admin, canManageAdmins, refreshRevision]);
+
+  useEffect(() => {
+    if (!admin || !canSeeAudit || activeTab !== "activity") return;
+
+    let active = true;
+
+    async function loadAudit() {
+      const client = getSupabaseClient();
+      const [logsResult, adminsResult] = await Promise.all([
+        client
+          .from("admin_audit_logs")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        client.from("admin_users").select("user_id,email"),
+      ]);
+
+      if (logsResult.error || adminsResult.error) {
+        logUnexpectedDashboardReadError(
+          "Could not load admin activity",
+          logsResult.error ?? adminsResult.error,
+        );
+        if (active) {
+          setMessage("تعذّر تحميل سجل النشاط.");
+          setMessageIsError(true);
+        }
+      } else if (active) {
+        setAuditEntries(logsResult.data);
+        setAuditEmails(
+          Object.fromEntries(
+            adminsResult.data.map((entry) => [entry.user_id, entry.email]),
+          ),
+        );
+      }
+      if (active) setAuditLoading(false);
+    }
+
+    void loadAudit().catch((error: unknown) => {
+      logUnexpectedDashboardReadError("Could not load admin activity", error);
+      if (active) {
+        setMessage("تعذّر تحميل سجل النشاط.");
+        setMessageIsError(true);
+        setAuditLoading(false);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [activeTab, admin, canSeeAudit, refreshRevision]);
+
+  useEffect(() => {
+    if (!admin || !canViewReports || activeTab !== "reports") return;
+    const timer = window.setTimeout(() => {
+      void loadReports(reportFilter);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      reportsRequestRef.current += 1;
+    };
+  }, [activeTab, admin, canViewReports, loadReports, reportFilter, refreshRevision]);
+
+  useEffect(() => {
+    if (!admin || !canViewChats || activeTab !== "chats") return;
+    const timer = window.setTimeout(() => {
+      void loadChatRooms(roomSearchApplied, chatStatusFilter);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      roomsRequestRef.current += 1;
+    };
+  }, [
+    activeTab,
+    admin,
+    canViewChats,
+    chatStatusFilter,
+    loadChatRooms,
+    refreshRevision,
+    roomSearchApplied,
+  ]);
+
+  useEffect(() => {
+    if (!admin || !canBanIps || activeTab !== "bans") return;
+    const timer = window.setTimeout(() => {
+      void loadBannedIps();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      bansRequestRef.current += 1;
+    };
+  }, [activeTab, admin, canBanIps, loadBannedIps, refreshRevision]);
+
+  useEffect(() => {
+    if (!admin || !canViewVisitorProfiles || activeTab !== "visitors") return;
+    const timer = window.setTimeout(() => {
+      void loadVisitorProfiles();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      visitorProfilesRequestRef.current += 1;
+    };
+  }, [
+    activeTab,
+    admin,
+    canViewVisitorProfiles,
+    loadVisitorProfiles,
+    refreshRevision,
+  ]);
+
+  useEffect(() => {
+    if (!admin || !canManageSettings || activeTab !== "overview") return;
+    const requestId = ++termsRequestRef.current;
+    let active = true;
+
+    async function loadTerms() {
+      try {
+        const { data, error } = await getSupabaseClient().rpc(
+          "admin_list_moderation_terms",
+        );
+        if (error) throw error;
+        if (active && requestId === termsRequestRef.current) setTerms(data);
+      } catch (error) {
+        logUnexpectedDashboardReadError(
+          "Could not load moderation terms",
+          error,
+        );
+        if (active && requestId === termsRequestRef.current) {
+          setMessage("تعذّر تحميل قائمة عبارات المراجعة.");
+          setMessageIsError(true);
+        }
+      } finally {
+        if (active && requestId === termsRequestRef.current) {
+          setTermsLoading(false);
+        }
+      }
+    }
+
+    void loadTerms();
+    const blockedTermsTimer = window.setTimeout(
+      () => void loadBlockedTerms(),
+      0,
+    );
+    return () => {
+      active = false;
+      window.clearTimeout(blockedTermsTimer);
+      termsRequestRef.current += 1;
+      blockedTermsRequestRef.current += 1;
+    };
+  }, [
+    activeTab,
+    admin,
+    canManageSettings,
+    loadBlockedTerms,
+    refreshRevision,
+  ]);
+
+  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoginBusy(true);
+    setMessage("");
+    setMessageIsError(true);
+
+    try {
+      const { data, error } = await getSupabaseClient().auth.signInWithPassword({
+        email: loginEmail.trim(),
+        password: loginPassword,
+      });
+      if (error) throw error;
+      if (!data.user) {
+        throw new Error(translateDashboard("تعذّر التحقق من حساب المستخدم."));
+      }
+      if (await verifyAdmin(data.user.id)) {
+        setLoginPassword("");
+      }
+    } catch (error) {
+      console.error("Dashboard sign-in failed", error);
+      setMessage("تعذّر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.");
+      setMessageIsError(true);
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient().auth.signOut({ scope: "local" });
+      if (error) throw error;
+      setAdmin(null);
+      setActiveTab("overview");
+      treeRequestRef.current += 1;
+      treeLoadedRef.current = false;
+      setWanasTree(null);
+      setWanasTreeLoading(true);
+      setWanasTreeError(null);
+      setLoginPassword("");
+    } catch (error) {
+      console.error("Dashboard sign-out failed", error);
+      setMessage("تعذّر تسجيل الخروج. حاول مجددًا.");
+      setMessageIsError(true);
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!admin || !(admin.role === "super_admin" || admin.can_manage_settings)) {
+      return;
+    }
+    if (pendingMaintenanceMode !== null) {
+      setMessage("أكّد تغيير وضع الصيانة أو ألغِه قبل حفظ الإعدادات.");
+      setMessageIsError(true);
+      return;
+    }
+
+    setSettingsSaving(true);
+    setMessage("");
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("system_settings")
+        .update(settingsDraft)
+        .eq("singleton", true)
+        .select(
+          "maintenance_mode,announcement_text,max_messages_per_minute,matchmaking_cooldown_seconds,matchmaking_fallback_delay_seconds,allow_any_country_fallback",
+        )
+        .single();
+      if (error) throw error;
+      setSettings(data);
+      setSettingsDraft(data);
+      setRuntimeMaintenanceMode(data.maintenance_mode);
+      settingsDirtyRef.current = false;
+      setMessage(
+        settingsDraft.maintenance_mode
+          ? "تم حفظ الإعدادات؛ المطابقة متوقفة الآن."
+          : "تم حفظ الإعدادات؛ المطابقة متاحة الآن.",
+      );
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not save system settings", error);
+      setMessage("تعذّر حفظ إعدادات النظام.");
+      setMessageIsError(true);
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const setReportStatus = async (
+    report: ReportEntry,
+    status: "reviewed" | "dismissed",
+  ) => {
+    if (!canViewReports) return;
+    setReportStatusSavingId(report.id);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient().rpc("admin_set_report_status", {
+        p_report_id: report.id,
+        p_status: status,
+      });
+      if (error) throw error;
+      setReports((current) =>
+        current
+          .filter(
+            (entry) =>
+              reportFilter === "all" ||
+              reportFilter === status ||
+              entry.id !== report.id,
+          )
+          .map((entry) =>
+            entry.id === report.id ? { ...entry, status } : entry,
+          ),
+      );
+      setMessage(
+        status === "reviewed" ? "تم تحديث البلاغ إلى تمت المراجعة." : "تم رفض البلاغ.",
+      );
+      setMessageIsError(false);
+      void refreshStats();
+    } catch (error) {
+      console.error("Could not update report status", error);
+      setMessage("تعذّر تغيير حالة البلاغ.");
+      setMessageIsError(true);
+    } finally {
+      setReportStatusSavingId(null);
+    }
+  };
+
+  const endReportedRoom = async (report: ReportEntry) => {
+    if (!canViewChats || !report.room_active) return;
+    setEndingRoom(true);
+    setMessage("");
+    try {
+      const { data, error } = await getSupabaseClient().rpc(
+        "admin_force_end_chat_room",
+        { p_room_id: report.room_id },
+      );
+      if (error) throw error;
+      setReports((current) =>
+        current.map((entry) =>
+          entry.id === report.id ? { ...entry, room_active: false } : entry,
+        ),
+      );
+      if (data) {
+        setChatRooms((current) =>
+          current.map((room) =>
+            room.room_id === report.room_id
+              ? { ...room, status: "ended", ended_at: new Date().toISOString() }
+              : room,
+          ),
+        );
+        setMessage("تم إنهاء الغرفة المرتبطة بالبلاغ.");
+      } else {
+        setMessage("كانت الغرفة منتهية بالفعل.");
+      }
+      setMessageIsError(false);
+      void refreshStats();
+    } catch (error) {
+      console.error("Could not end the reported chat room", error);
+      setMessage("تعذّر إنهاء الغرفة المرتبطة بالبلاغ.");
+      setMessageIsError(true);
+    } finally {
+      setEndingRoom(false);
+    }
+  };
+
+  const sendReportWarning = async () => {
+    if (!canViewReports || !warningReport || !warningText.trim()) return;
+    setWarningSaving(true);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient().rpc(
+        "admin_warn_reported_user",
+        {
+          p_report_id: warningReport.id,
+          p_message: warningText.trim(),
+        },
+      );
+      if (error) throw error;
+      setWarningReport(null);
+      setMessage("تم إرسال التحذير مباشرة إلى حساب المستخدم وتسجيل الإجراء.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not deliver the report warning", error);
+      setMessage("تعذّر إرسال التحذير. لم يتم حفظه.");
+      setMessageIsError(true);
+    } finally {
+      setWarningSaving(false);
+    }
+  };
+
+  const reviewConversation = async (report: ReportEntry) => {
+    setReviewRoom(report);
+    setReviewMessages([]);
+    setReviewLoading(true);
+    setMessage("");
+    const requestId = ++messagesRequestRef.current;
+    try {
+      const { data: messages, error } = await getSupabaseClient().rpc(
+        "admin_read_report_chat",
+        { p_report_id: report.id },
+      );
+      if (error) throw error;
+      if (requestId === messagesRequestRef.current) setReviewMessages(messages);
+    } catch (error) {
+      console.error("Could not read the reported chat", error);
+      if (requestId === messagesRequestRef.current) {
+        setMessage("تعذّرت قراءة المحادثة المرتبطة بالبلاغ.");
+        setMessageIsError(true);
+      }
+    } finally {
+      if (requestId === messagesRequestRef.current) setReviewLoading(false);
+    }
+  };
+
+  const closeReviewConversation = () => {
+    messagesRequestRef.current += 1;
+    setReviewRoom(null);
+    setReviewMessages([]);
+    setReviewLoading(false);
+  };
+
+  const openChatRoom = async (room: ChatRoomEntry) => {
+    if (!canViewChats) return;
+    setSelectedRoom(room);
+    setSelectedRoomMessages([]);
+    setSelectedRoomIps([]);
+    setSelectedRoomLoading(true);
+    setMessage("");
+    const requestId = ++messagesRequestRef.current;
+
+    try {
+      const messages = await readChatMessages(room.room_id);
+      let ips: RoomIpEntry[] = [];
+      if (canBanIps) {
+        const { data, error } = await getSupabaseClient().rpc(
+          "admin_get_room_user_ips",
+          { p_room_id: room.room_id },
+        );
+        if (error) throw error;
+        ips = data;
+      }
+      if (requestId === messagesRequestRef.current) {
+        setSelectedRoomMessages(messages);
+        setSelectedRoomIps(ips);
+      }
+    } catch (error) {
+      console.error("Could not load the selected chat room", error);
+      if (requestId === messagesRequestRef.current) {
+        setMessage("تعذّر تحميل سجل الغرفة أو بيانات المشاركين.");
+        setMessageIsError(true);
+      }
+    } finally {
+      if (requestId === messagesRequestRef.current) setSelectedRoomLoading(false);
+    }
+  };
+
+  const endSelectedRoom = async () => {
+    if (!selectedRoom || selectedRoom.status !== "active" || !canViewChats) {
+      return;
+    }
+    setEndingRoom(true);
+    setMessage("");
+    try {
+      const { data, error } = await getSupabaseClient().rpc(
+        "admin_force_end_chat_room",
+        { p_room_id: selectedRoom.room_id },
+      );
+      if (error) throw error;
+      if (!data) {
+        setMessage("الغرفة منتهية بالفعل.");
+        setMessageIsError(false);
+        return;
+      }
+
+      const endedAt = new Date().toISOString();
+      setSelectedRoom((current) =>
+        current
+          ? { ...current, status: "ended", ended_at: endedAt }
+          : current,
+      );
+      setChatRooms((current) =>
+        current.map((room) =>
+          room.room_id === selectedRoom.room_id
+            ? { ...room, status: "ended", ended_at: endedAt }
+            : room,
+        ),
+      );
+      setMessage("تم إنهاء الغرفة إجباريًا، وسُجّل الإجراء.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not force-end the chat room", error);
+      setMessage("تعذّر إنهاء الغرفة.");
+      setMessageIsError(true);
+    } finally {
+      setEndingRoom(false);
+    }
+  };
+
+  const openBanDialog = (target: BanTarget) => {
+    if (!canBanIps) return;
+    setBanTarget(target);
+    setBanReason("");
+    setBanDuration("24h");
+    setMessage("");
+  };
+
+  const submitIpBan = async (
+    target: BanTarget,
+    reason: string,
+    duration: BanDuration,
+  ) => {
+    if (!canBanIps || !target.ipAddress.trim() || !reason.trim()) return false;
+    setBanSaving(true);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient().rpc("admin_ban_ip", {
+        p_ip_address: target.ipAddress.trim(),
+        p_reason: reason.trim(),
+        p_duration: duration,
+        p_user_id: target.userId,
+        p_room_id: target.roomId,
+        p_report_id: target.reportId,
+      });
+      if (error) throw error;
+
+      if (target.roomId) {
+        const endedAt = new Date().toISOString();
+        setSelectedRoom((current) =>
+          current?.room_id === target.roomId
+            ? { ...current, status: "ended", ended_at: endedAt }
+            : current,
+        );
+        setChatRooms((current) =>
+          current.map((room) =>
+            room.room_id === target.roomId
+              ? { ...room, status: "ended", ended_at: endedAt }
+              : room,
+          ),
+        );
+      }
+
+      setBanTarget(null);
+      setBanReason("");
+      setMessage(
+        target.roomId
+          ? "تم حظر عنوان IP وإنهاء الغرفة النشطة."
+          : "تم حظر عنوان IP.",
+      );
+      setMessageIsError(false);
+      void refreshStats();
+      if (activeTab === "bans") void loadBannedIps();
+      return true;
+    } catch (error) {
+      console.error("Could not ban the IP address", error);
+      setMessage("تعذّر حظر عنوان IP. قد يكون عنوانه المسجّل قد تغيّر.");
+      setMessageIsError(true);
+      return false;
+    } finally {
+      setBanSaving(false);
+    }
+  };
+
+  const submitManualBan = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitIpBan(
+      {
+        ipAddress: manualIp,
+        userId: null,
+        roomId: null,
+        reportId: null,
+        description: translateDashboard("حظر يدوي"),
+      },
+      manualReason,
+      manualDuration,
+    ).then((succeeded) => {
+      if (succeeded) {
+        setManualIp("");
+        setManualReason("");
+      }
+    });
+  };
+
+  const unbanIp = async (ipAddress: string) => {
+    if (!canBanIps) return;
+    setUnbanningIp(ipAddress);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient().rpc("admin_unban_ip", {
+        p_ip_address: ipAddress,
+      });
+      if (error) throw error;
+      setBannedIps((current) =>
+        current.filter((entry) => entry.ip_address !== ipAddress),
+      );
+      setMessage("تم فك الحظر، وسُجّل الإجراء.");
+      setMessageIsError(false);
+      void refreshStats();
+    } catch (error) {
+      console.error("Could not unban the IP address", error);
+      setMessage("تعذّر فك الحظر؛ ربما حُذف السجل مسبقًا.");
+      setMessageIsError(true);
+    } finally {
+      setUnbanningIp(null);
+    }
+  };
+
+  const addModerationTerm = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canManageSettings || !newTerm.trim()) return;
+    setTermSaving(true);
+    setMessage("");
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("moderation_terms")
+        .insert({ term: newTerm.trim() })
+        .select("*")
+        .single();
+      if (error) throw error;
+      setTerms((current) => [data, ...current]);
+      setNewTerm("");
+      setMessage("أُضيفت عبارة المراجعة وسُجّل الإجراء.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not add a moderation term", error);
+      setMessage("تعذّر إضافة العبارة؛ تأكد من عدم تكرارها.");
+      setMessageIsError(true);
+    } finally {
+      setTermSaving(false);
+    }
+  };
+
+  const deleteModerationTerm = async (term: ModerationTerm) => {
+    if (!canManageSettings) return;
+    setDeletingTermId(term.id);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient()
+        .from("moderation_terms")
+        .delete()
+        .eq("id", term.id);
+      if (error) throw error;
+      setTerms((current) => current.filter((entry) => entry.id !== term.id));
+      setMessage("حُذفت عبارة المراجعة وسُجّل الإجراء.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not remove a moderation term", error);
+      setMessage("تعذّر حذف العبارة.");
+      setMessageIsError(true);
+    } finally {
+      setDeletingTermId(null);
+    }
+  };
+
+  const addBlockedPattern = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canManageSettings || !newBlockedPattern.trim()) return;
+    setBlockedTermSaving(true);
+    setMessage("");
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("blocked_content_terms")
+        .insert({
+          pattern: newBlockedPattern.trim(),
+          match_type: newBlockedMatchType,
+          is_active: true,
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      setBlockedTerms((current) => [data, ...current]);
+      setNewBlockedPattern("");
+      setMessage("أُضيفت قاعدة الحظر، وتُسجّل جميع التغييرات في سجل النشاط.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not add a blocked content pattern", error);
+      setMessage("تعذّرت إضافة القاعدة؛ تحقق من الصيغة أو من عدم تكرارها.");
+      setMessageIsError(true);
+    } finally {
+      setBlockedTermSaving(false);
+    }
+  };
+
+  const toggleBlockedPattern = async (entry: BlockedContentTerm) => {
+    if (!canManageSettings) return;
+    setTogglingBlockedTermId(entry.id);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient()
+        .from("blocked_content_terms")
+        .update({ is_active: !entry.is_active })
+        .eq("id", entry.id);
+      if (error) throw error;
+      setBlockedTerms((current) =>
+        current.map((item) =>
+          item.id === entry.id ? { ...item, is_active: !entry.is_active } : item,
+        ),
+      );
+      setMessage(
+        entry.is_active ? "تم إيقاف قاعدة الحظر." : "تم تفعيل قاعدة الحظر.",
+      );
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not toggle a blocked content pattern", error);
+      setMessage("تعذّر تغيير حالة قاعدة الحظر.");
+      setMessageIsError(true);
+    } finally {
+      setTogglingBlockedTermId(null);
+    }
+  };
+
+  const deleteBlockedPattern = async (entry: BlockedContentTerm) => {
+    if (!canManageSettings) return;
+    setTogglingBlockedTermId(entry.id);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient()
+        .from("blocked_content_terms")
+        .delete()
+        .eq("id", entry.id);
+      if (error) throw error;
+      setBlockedTerms((current) => current.filter((item) => item.id !== entry.id));
+      setMessage("تم حذف قاعدة الحظر.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not delete a blocked content pattern", error);
+      setMessage("تعذّر حذف قاعدة الحظر.");
+      setMessageIsError(true);
+    } finally {
+      setTogglingBlockedTermId(null);
+    }
+  };
+
+  const toggleAdminActive = async (target: AdminUser) => {
+    if (
+      !admin ||
+      !canManageAdmins ||
+      target.user_id === admin.user_id ||
+      (target.role === "super_admin" && admin.role !== "super_admin")
+    ) {
+      return;
+    }
+
+    setSavingAdminId(target.user_id);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient()
+        .from("admin_users")
+        .update({ is_active: !target.is_active })
+        .eq("user_id", target.user_id);
+      if (error) throw error;
+      setAdmins((current) =>
+        current.map((entry) =>
+          entry.user_id === target.user_id
+            ? { ...entry, is_active: !target.is_active }
+            : entry,
+        ),
+      );
+      setMessage(target.is_active ? "تم تعطيل حساب المشرف." : "تم تفعيل حساب المشرف.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not change admin account status", error);
+      setMessage("تعذّر تعديل حالة حساب المشرف.");
+      setMessageIsError(true);
+    } finally {
+      setSavingAdminId(null);
+    }
+  };
+
+  const saveAdminPermissions = async (targetId: string) => {
+    if (!admin || !canManageAdmins || targetId === admin.user_id || !permissionDraft) {
+      return;
+    }
+    const target = admins.find((entry) => entry.user_id === targetId);
+    if (!target || (target.role === "super_admin" && admin.role !== "super_admin")) {
+      return;
+    }
+
+    setSavingAdminId(targetId);
+    setMessage("");
+    try {
+      const { error } = await getSupabaseClient()
+        .from("admin_users")
+        .update(permissionDraft)
+        .eq("user_id", targetId);
+      if (error) throw error;
+      setAdmins((current) =>
+        current.map((entry) =>
+          entry.user_id === targetId ? { ...entry, ...permissionDraft } : entry,
+        ),
+      );
+      setEditingAdminId(null);
+      setPermissionDraft(null);
+      setMessage("تم حفظ صلاحيات المشرف، وسُجّل التعديل في سجل النشاط.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Could not update admin permissions", error);
+      setMessage("تعذّر حفظ الصلاحيات. لا يمكن منح صلاحية لا تملكها.");
+      setMessageIsError(true);
+    } finally {
+      setSavingAdminId(null);
+    }
+  };
+
+  const selectTab = (tab: DashboardTab) => {
+    messagesRequestRef.current += 1;
+    if (tab === "admins") setAdminsLoading(true);
+    if (tab === "activity") setAuditLoading(true);
+    if (tab === "visitors") setVisitorProfilesLoading(true);
+    if (tab === "reports") setReportsLoading(true);
+    if (tab === "chats") {
+      setChatRoomsLoading(true);
+      setRoomSearchDraft("");
+      setRoomSearchApplied("");
+      setChatStatusFilter("all");
+    }
+    if (tab === "bans") setBannedIpsLoading(true);
+    if (tab === "wanasTree" && !treeLoadedRef.current) {
+      setWanasTreeLoading(true);
+    }
+    if (tab === "overview" && canManageSettings) setTermsLoading(true);
+    if (tab === "overview" && canManageSettings) setBlockedTermsLoading(true);
+    if (tab === "overview") setAnalyticsLoading(true);
+    setActiveTab(tab);
+    setMessage("");
+    setReviewRoom(null);
+    setReviewMessages([]);
+    setReviewLoading(false);
+    setBanTarget(null);
+    setSelectedRoom(null);
+    setSelectedRoomMessages([]);
+    setSelectedRoomIps([]);
+    setSelectedRoomLoading(false);
+    setWarningReport(null);
+  };
+
+  const submitQuickSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = quickSearch.trim();
+    if (!query) return;
+
+    if (activeTab === "chats" && canViewChats) {
+      setRoomSearchDraft(query);
+      setRoomSearchApplied(query);
+      setChatStatusFilter("all");
+      setChatRoomsLoading(true);
+      return;
+    }
+    if (activeTab === "reports" && canViewReports) return;
+    if (activeTab === "bans" && canBanIps) return;
+    if (activeTab === "admins" && canManageAdmins) return;
+    if (activeTab === "activity" && canSeeAudit) return;
+    if (activeTab === "visitors" && canViewVisitorProfiles) {
+      setVisitorSearchDraft(query);
+      setVisitorSearch(query);
+      setVisitorPage(0);
+      setVisitorProfilesLoading(true);
+      return;
+    }
+
+    if (/[@]/.test(query) && canManageAdmins) {
+      selectTab("admins");
+    } else if (/[.:]/.test(query) && canBanIps) {
+      selectTab("bans");
+    } else if (canViewChats) {
+      selectTab("chats");
+      setRoomSearchDraft(query);
+      setRoomSearchApplied(query);
+      setChatRoomsLoading(true);
+    } else if (canViewReports) {
+      selectTab("reports");
+    } else if (canBanIps) {
+      selectTab("bans");
+    } else if (canManageAdmins) {
+      selectTab("admins");
+    } else if (canSeeAudit) {
+      selectTab("activity");
+    }
+  };
+
+  const refreshDashboard = () => {
+    setMessage("");
+    setStatsLoading(true);
+    if (activeTab === "admins") setAdminsLoading(true);
+    if (activeTab === "activity") setAuditLoading(true);
+    if (activeTab === "reports") setReportsLoading(true);
+    if (activeTab === "chats") setChatRoomsLoading(true);
+    if (activeTab === "bans") setBannedIpsLoading(true);
+    if (activeTab === "visitors") setVisitorProfilesLoading(true);
+    if (activeTab === "wanasTree") setWanasTreeLoading(true);
+    if (activeTab === "overview" && canManageSettings) {
+      setSettingsLoading(true);
+      setTermsLoading(true);
+      setBlockedTermsLoading(true);
+    }
+    if (activeTab === "overview") setAnalyticsLoading(true);
+    setRefreshRevision((revision) => revision + 1);
+  };
+
+  const exportFilteredReports = () => {
+    downloadCsv(
+      `wanas-reports-${new Date().toISOString().slice(0, 10)}.csv`,
+      [translateDashboard("رقم البلاغ"), translateDashboard("الحالة"), translateDashboard("وقت الإنشاء"), translateDashboard("السبب"), translateDashboard("رقم الغرفة"), translateDashboard("المبلغ عنه"), "IP", translateDashboard("الغرفة نشطة")],
+      filteredReports.map((report) => [
+        report.id,
+        translateDashboard(REPORT_STATUS_LABELS[report.status] ?? report.status),
+        report.created_at,
+        report.reason,
+        report.room_id,
+        report.reported_user_id,
+        report.reported_ip_address,
+        report.room_active ? translateDashboard("نعم") : translateDashboard("لا"),
+      ]),
+    );
+  };
+
+  const exportFilteredAudit = () => {
+    downloadCsv(
+      `wanas-audit-${new Date().toISOString().slice(0, 10)}.csv`,
+      [translateDashboard("المشرف"), translateDashboard("الإجراء"), translateDashboard("نوع الهدف"), translateDashboard("معرّف الهدف"), translateDashboard("الوقت"), translateDashboard("التفاصيل")],
+      filteredAuditEntries.map((entry) => [
+        auditEmails[entry.admin_id] ?? entry.admin_id,
+        translateDashboard(ACTION_LABELS[entry.action] ?? entry.action),
+        translateDashboard(TARGET_LABELS[entry.target_type] ?? entry.target_type),
+        entry.target_id,
+        entry.created_at,
+        JSON.stringify(entry.details),
+      ]),
+    );
+  };
+
+  if (checkingSession) {
+    return (
+      <main className={`${styles.page} ${styles.loadingPage}`}>
+        <div className={styles.loadingCard} role="status">
+          <LoaderCircle className={styles.spinner} size={20} />
+          <span>{translateDashboard("جارٍ التحقق من صلاحيات الدخول…")}</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (!admin) {
+    return (
+      <main className={`${styles.page} ${styles.loginPage}`}>
+        <div className={styles.loginShell}>
+          <section
+            className={styles.loginCard}
+            aria-labelledby="dashboard-login-title"
+          >
+            <div className={styles.loginThemeControls}>
+              <ThemeToggle showLabel />
+            </div>
+            <div className={styles.loginFormBrand} aria-label={translateDashboard("وَنَس الإدارة")}>
+              <span className={styles.loginBrandMark}>
+                <ShieldCheck size={23} />
+              </span>
+              <span className={styles.loginBrandText}>
+                <strong>{translateDashboard("وَنَس")}</strong>
+                <small>{translateDashboard("الإدارة")}</small>
+              </span>
+            </div>
+            <p className={styles.eyebrow}>
+              <LockKeyhole size={15} />
+              {translateDashboard("منطقة إدارية محمية")}</p>
+            <h1 id="dashboard-login-title">{translateDashboard("مرحبًا بعودتك")}</h1>
+            <p className={styles.loginDescription}>
+              {translateDashboard("سجّل الدخول بحساب مشرف مفعّل لمتابعة مساحة وَنَس وإدارتها.")}</p>
+
+            {message && messageIsError && (
+              <p className={styles.loginAlert} role="alert">
+                <CircleAlert size={18} aria-hidden="true" />
+                <span>{translateDashboard(message)}</span>
+              </p>
+            )}
+
+            {!configured && (
+              <p className={styles.loginAlert} role="alert">
+                <CircleHelp size={18} aria-hidden="true" />
+                <span>{translateDashboard("إعدادات Supabase غير مكتملة على هذا الخادم.")}</span>
+              </p>
+            )}
+
+            <form className={`${styles.form} ${styles.loginForm}`} onSubmit={handleLogin}>
+              <div className={styles.field}>
+                <label htmlFor="admin-login-email">{translateDashboard("البريد الإلكتروني")}</label>
+                <input
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  className={styles.ltrInput}
+                  disabled={loginBusy}
+                  id="admin-login-email"
+                  inputMode="email"
+                  name="email"
+                  onChange={(event) => setLoginEmail(event.target.value)}
+                  required
+                  spellCheck={false}
+                  type="email"
+                  value={loginEmail}
+                />
+              </div>
+              <div className={styles.field}>
+                <label htmlFor="admin-login-password">{translateDashboard("كلمة المرور")}</label>
+                <div className={styles.passwordInput}>
+                  <input
+                    autoComplete="current-password"
+                    className={styles.ltrInput}
+                    disabled={loginBusy}
+                    id="admin-login-password"
+                    name="password"
+                    onChange={(event) => setLoginPassword(event.target.value)}
+                    required
+                    type={showLoginPassword ? "text" : "password"}
+                    value={loginPassword}
+                  />
+                  <button
+                    aria-label={
+                      showLoginPassword
+                        ? translateDashboard("إخفاء كلمة المرور")
+                        : translateDashboard("إظهار كلمة المرور")
+                    }
+                    aria-pressed={showLoginPassword}
+                    className={styles.passwordToggle}
+                    disabled={loginBusy}
+                    onClick={() => setShowLoginPassword((visible) => !visible)}
+                    type="button"
+                  >
+                    {showLoginPassword ? (
+                      <EyeOff size={18} aria-hidden="true" />
+                    ) : (
+                      <Eye size={18} aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+              <button
+                className={`${styles.primaryButton} ${styles.loginSubmit}`}
+                type="submit"
+                disabled={!configured || loginBusy}
+              >
+                {loginBusy ? (
+                  <LoaderCircle
+                    className={styles.spinner}
+                    size={18}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Shield size={17} aria-hidden="true" />
+                )}
+                {loginBusy ? translateDashboard("جارٍ التحقق…") : translateDashboard("دخول آمن")}
+                {!loginBusy && <ArrowRight size={16} aria-hidden="true" />}
+              </button>
+            </form>
+
+            <Link className={styles.loginHomeLink} href={path("/")}>
+              <Home size={16} aria-hidden="true" />
+              {translateDashboard("العودة إلى الصفحة الرئيسية")}</Link>
+          </section>
+
+          <aside className={styles.loginBrandPanel} aria-label={translateDashboard("أمان لوحة وَنَس")}>
+            <div className={styles.loginBrandHeader}>
+              <span className={styles.brandPanelMark}>
+                <MessageCircle size={21} />
+                <span>✦</span>
+              </span>
+              <span>
+                <strong>{translateDashboard("وَنَس")}</strong>
+                <small>WANAS · ADMINISTRATION</small>
+              </span>
+            </div>
+
+            <div className={styles.loginBrandContent}>
+              <span className={styles.brandPanelEyebrow}>
+                {translateDashboard("إشراف واضح. مساحة أكثر أمانًا.")}</span>
+              <h2>
+                {translateDashboard("كل شيء في مكانه،")}<br />
+                <span>{translateDashboard("وكل صلاحية واضحة.")}</span>
+              </h2>
+              <p>
+                {translateDashboard("لوحة تشغيل هادئة تساعد فريق وَنَس على متابعة المنصة واتخاذ القرارات بثقة.")}</p>
+              <div className={styles.brandPanelVisual} aria-hidden="true">
+                <span className={styles.brandPanelRing} />
+                <span className={styles.brandPanelCore}>
+                  <ShieldCheck size={34} />
+                </span>
+                <span className={styles.brandPanelSpark}>✦</span>
+              </div>
+            </div>
+
+            <div className={styles.loginTrustList}>
+              <div className={styles.loginTrustItem}>
+                <LockKeyhole size={17} aria-hidden="true" />
+                <strong>{translateDashboard("جلسات محمية")}</strong>
+                <span>{translateDashboard("دخول موثّق وآمن")}</span>
+              </div>
+              <div className={styles.loginTrustItem}>
+                <ShieldCheck size={17} aria-hidden="true" />
+                <strong>{translateDashboard("صلاحيات RBAC")}</strong>
+                <span>{translateDashboard("وصول حسب الدور")}</span>
+              </div>
+              <div className={styles.loginTrustItem}>
+                <Radio size={17} aria-hidden="true" />
+                <strong>{translateDashboard("مراقبة لحظية")}</strong>
+                <span>{translateDashboard("تحديثات مباشرة")}</span>
+              </div>
+            </div>
+
+            <div className={styles.loginBrandFooter}>
+              <span>{translateDashboard("وَنَس | WANAS")}</span>
+              <span>{translateDashboard("مساحة للّقاء، لا للأحكام.")}</span>
+            </div>
+          </aside>
+        </div>
+      </main>
+    );
+  }
+
+  const currentTab = navItems.find((item) => item.id === activeTab) ?? navItems[0];
+  const visitorPageCount = Math.max(
+    1,
+    Math.ceil(visitorProfilesFiltered / VISITOR_PAGE_SIZE),
+  );
+  const visibleStats = Object.entries(stats).filter(([, value]) => value !== null) as [
+    keyof typeof STAT_LABELS,
+    number | null,
+  ][];
+  const treeGroups = new Map<string, WanasTreeBranch[]>();
+  for (const branch of wanasTree?.branches ?? []) {
+    const current = treeGroups.get(branch.language_code) ?? [];
+    current.push(branch);
+    treeGroups.set(branch.language_code, current);
+  }
+  const wanasTreeGroups = Array.from(treeGroups.entries());
+  const openStatSection = (key: keyof typeof STAT_LABELS) => {
+    setQuickSearch("");
+    if (key === "pendingReports" && canViewReports) {
+      setReportFilter("pending");
+      selectTab("reports");
+      return;
+    }
+    if (key === "bannedIps" && canBanIps) {
+      selectTab("bans");
+      return;
+    }
+    if (canViewChats) {
+      selectTab("chats");
+      setChatStatusFilter(key === "activeRooms" ? "active" : "all");
+      return;
+    }
+    if (canViewReports) selectTab("reports");
+    else if (canBanIps) selectTab("bans");
+  };
+
+  return (
+    <main className={`${styles.page} ${styles.workspace}`}>
+      <aside className={styles.sidebar}>
+        <div className={styles.brand}>
+          <span className={styles.brandMark}>
+            <ShieldCheck size={22} />
+          </span>
+          <span className={styles.brandText}>
+            <strong>{translateDashboard("وَنَس")}</strong>
+            <span>ADMINISTRATION</span>
+          </span>
+        </div>
+
+        <p className={styles.navLabel}>{translateDashboard("مساحة الإدارة")}</p>
+        <nav className={styles.navList} aria-label={translateDashboard("أقسام لوحة الإدارة")}>
+          {navItems.map(({ id, label, icon: Icon }) => (
+            <button
+              className={`${styles.navButton} ${
+                activeTab === id ? styles.navButtonActive : ""
+              }`}
+              key={id}
+              type="button"
+              aria-current={activeTab === id ? "page" : undefined}
+              onClick={() => selectTab(id)}
+            >
+              <Icon size={17} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className={styles.sidebarFooter}>
+          <LocaleSwitcher />
+          <span className={styles.accountLabel}>
+            {translateDashboard("الحساب الحالي")}<strong title={admin.email}>{admin.email}</strong>
+          </span>
+          <button
+            className={styles.quietButton}
+            type="button"
+            onClick={() => void handleSignOut()}
+            disabled={signingOut}
+          >
+            <LogOut size={16} />
+            {translateDashboard("تسجيل الخروج")}</button>
+        </div>
+      </aside>
+
+      <section className={styles.main}>
+        <header className={styles.topBar}>
+          <div className={styles.topBarTitle}>
+            <span>{translateDashboard("إدارة وَنَس")}</span>
+            <h1>{currentTab.label}</h1>
+          </div>
+          <div className={styles.topBarActions}>
+            <span className={styles.mobileAccount} title={admin.email}>
+              {admin.email}
+            </span>
+            <span className={styles.roleBadge}>
+              <UserRound size={13} />
+              {admin.role === "super_admin" ? translateDashboard("مشرف عام") : translateDashboard("مشرف")}
+            </span>
+            <button
+              className={styles.quietButton}
+              type="button"
+              onClick={() => void handleSignOut()}
+              disabled={signingOut}
+              aria-label={translateDashboard("تسجيل الخروج")}
+              title={translateDashboard("تسجيل الخروج")}
+            >
+              <LogOut size={16} />
+              <span className={styles.desktopSignOut}>{translateDashboard("خروج")}</span>
+            </button>
+          </div>
+        </header>
+
+        <div className={styles.dashboardToolbar}>
+          <span
+            className={`${styles.realtimeBadge} ${
+              realtimeStatus === "connected"
+                ? styles.realtimeConnected
+                : realtimeStatus === "disconnected"
+                  ? styles.realtimeDisconnected
+                  : styles.realtimeConnecting
+            }`}
+            role="status"
+          >
+            <Radio size={15} />
+            {realtimeStatus === "connected"
+              ? translateDashboard("متصل لحظيًا")
+              : realtimeStatus === "connecting"
+                ? translateDashboard("جارٍ الاتصال")
+                : translateDashboard("تحديث يدوي")}
+          </span>
+          <form
+            className={styles.quickSearchForm}
+            role="search"
+            onSubmit={submitQuickSearch}
+          >
+            <Search size={16} aria-hidden="true" />
+            <input
+              aria-label={translateDashboard("بحث سريع في قسم الإدارة")}
+              value={quickSearch}
+              onChange={(event) => setQuickSearch(event.target.value)}
+              placeholder={translateDashboard("بحث سريع...")}
+            />
+            {quickSearch && (
+              <button
+                className={styles.clearSearchButton}
+                type="button"
+                aria-label={translateDashboard("مسح البحث")}
+                onClick={() => setQuickSearch("")}
+              >
+                <X size={15} />
+              </button>
+            )}
+            <button type="submit" aria-label={translateDashboard("تنفيذ البحث")}>
+              {translateDashboard("بحث")}</button>
+          </form>
+          <div className={styles.refreshActions}>
+            {lastRefreshedAt && (
+              <span className={styles.lastRefreshed}>
+                {translateDashboard("آخر تحديث")}{" "}
+                {formatDate(lastRefreshedAt.toISOString(), locale)}
+              </span>
+            )}
+            <button
+              className={styles.secondaryButton}
+              type="button"
+              onClick={refreshDashboard}
+              disabled={statsLoading}
+              aria-label={translateDashboard("تحديث بيانات اللوحة")}
+              title={translateDashboard("تحديث فوري")}
+            >
+              <RefreshCw
+                className={statsLoading ? styles.spinner : undefined}
+                size={15}
+              />
+              {translateDashboard("تحديث")}</button>
+            <ThemeToggle showLabel />
+            {canViewReports && (
+              <button
+                className={styles.secondaryButton}
+                type="button"
+                onClick={toggleReportSound}
+                aria-label={
+                  reportSoundEnabled
+                    ? translateDashboard("كتم تنبيه البلاغات")
+                    : translateDashboard("تشغيل تنبيه البلاغات")
+                }
+                aria-pressed={reportSoundEnabled}
+                title={
+                  reportSoundEnabled
+                    ? translateDashboard("تنبيه البلاغات الصوتي مفعّل")
+                    : translateDashboard("تفعيل تنبيه البلاغات الصوتي")
+                }
+              >
+                {reportSoundEnabled ? (
+                  <Volume2 size={15} />
+                ) : (
+                  <VolumeX size={15} />
+                )}
+                {translateDashboard("صوت البلاغات")}</button>
+            )}
+          </div>
+        </div>
+
+        {runtimeMaintenanceMode && (
+          <div className={styles.maintenanceNotice} role="alert">
+            <TriangleAlert size={18} />
+            <div>
+              <strong>{translateDashboard("وضع الصيانة مفعّل")}</strong>
+              <span>{translateDashboard("تم إيقاف المطابقة الجديدة على المنصة.")}</span>
+            </div>
+            {canManageSettings && (
+              <button type="button" onClick={() => selectTab("overview")}>
+                {translateDashboard("إعدادات النظام")}</button>
+            )}
+          </div>
+        )}
+
+        {canViewReports &&
+          stats.pendingReports !== null &&
+          stats.pendingReports > 0 && (
+            <button
+              className={styles.pendingReportsNotice}
+              type="button"
+              onClick={() => {
+                setQuickSearch("");
+                setReportFilter("pending");
+                selectTab("reports");
+              }}
+            >
+              <Flag size={17} />
+              <span>
+                {translateDashboard("يوجد")}{" "}
+                {stats.pendingReports.toLocaleString(locale)}{" "}
+                {translateDashboard("بلاغ قيد المراجعة")}
+              </span>
+              <span>{translateDashboard("مراجعة البلاغات")}</span>
+            </button>
+          )}
+
+        {message && (
+          <p
+            className={`${styles.feedback} ${
+              !messageIsError ? styles.successFeedback : ""
+            }`}
+            role={messageIsError ? "alert" : "status"}
+          >
+            {translateDashboard(message)}
+          </p>
+        )}
+
+        {activeTab === "overview" && (
+          <>
+            <div className={styles.sectionIntro}>
+              <h2>{translateDashboard("ملخص المنصة")}</h2>
+              <p>{translateDashboard("إحصاءات مباشرة وفق صلاحيات حسابك الإدارية.")}</p>
+            </div>
+
+            {statsLoading && (
+              <div className={styles.loadingCard} role="status">
+                <LoaderCircle className={styles.spinner} size={18} />
+                <span>{translateDashboard("جارٍ تحميل الإحصاءات…")}</span>
+              </div>
+            )}
+
+            {!statsLoading && visibleStats.length > 0 && (
+              <div className={styles.statsGrid}>
+                {visibleStats.map(([key, value]) => {
+                  const Icon =
+                    key === "queue"
+                      ? Activity
+                      : key === "pendingReports"
+                        ? CircleHelp
+                        : key === "bannedIps"
+                          ? Shield
+                          : Users;
+                  return (
+                    <button
+                      className={styles.statCard}
+                      key={key}
+                      type="button"
+                      onClick={() => openStatSection(key)}
+                      aria-label={`${translateDashboard("فتح القسم المرتبط بإحصاء")} ${translateDashboard(STAT_LABELS[key])}`}
+                    >
+                      <span className={styles.statIcon}>
+                        <Icon size={20} />
+                      </span>
+                      <span className={styles.statCopy}>
+                        <span>{translateDashboard(STAT_LABELS[key])}</span>
+                        <strong>{value?.toLocaleString(locale) ?? "—"}</strong>
+                      </span>
+                      <span className={styles.statArrow} aria-hidden="true">
+                        ←
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {!statsLoading && visibleStats.length === 0 && (
+              <div className={styles.emptyState}>
+                {translateDashboard("لا توجد إحصاءات متاحة للصلاحيات الحالية.")}</div>
+            )}
+
+            {(canViewChats || canViewReports) && (
+              <section className={styles.panel} aria-labelledby="analytics-heading">
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h3 id="analytics-heading">{translateDashboard("نشاط المنصة")}</h3>
+                    <p>{translateDashboard("مقارنة نشاط اليوم بإجمالي الأيام السبعة الأخيرة.")}</p>
+                  </div>
+                  <Activity size={19} color="#a9874e" aria-hidden="true" />
+                </div>
+                {analyticsLoading ? (
+                  <div className={styles.loadingCard} role="status">
+                    <LoaderCircle className={styles.spinner} size={18} />
+                    <span>{translateDashboard("جارٍ تحميل تحليلات النشاط…")}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className={styles.analyticsSummary}>
+                      {canViewChats && (
+                        <article>
+                          <span>{translateDashboard("محادثات اليوم")}</span>
+                          <strong>{todayAnalytics?.conversations ?? 0}</strong>
+                          <small>
+                            {translateDashboard("آخر 7 أيام:")}{" "}
+                            {weeklyConversationCount.toLocaleString(locale)}
+                          </small>
+                        </article>
+                      )}
+                      {canViewReports && (
+                        <article>
+                          <span>{translateDashboard("بلاغات اليوم")}</span>
+                          <strong>{todayAnalytics?.reports ?? 0}</strong>
+                          <small>
+                            {translateDashboard("آخر 7 أيام:")}{" "}
+                            {weeklyReportCount.toLocaleString(locale)}
+                          </small>
+                        </article>
+                      )}
+                    </div>
+                    <div className={styles.analyticsChart} aria-label={translateDashboard("نشاط آخر سبعة أيام")}>
+                      {analytics.map((entry) => (
+                        <div className={styles.analyticsDay} key={entry.activity_date}>
+                          <div className={styles.analyticsBars}>
+                            {canViewChats && (
+                              <span
+                                className={styles.conversationBar}
+                                style={{
+                                  height:
+                                    (entry.conversations ?? 0) === 0
+                                      ? "0%"
+                                      : `${Math.max(
+                                          4,
+                                          ((entry.conversations ?? 0) /
+                                            maximumDailyActivity) *
+                                            100,
+                                        )}%`,
+                                }}
+                                title={
+                                  locale === "ar"
+                                    ? `محادثات: ${entry.conversations ?? 0}`
+                                    : locale === "fr"
+                                      ? `Conversations : ${entry.conversations ?? 0}`
+                                      : `Conversations: ${entry.conversations ?? 0}`
+                                }
+                              />
+                            )}
+                            {canViewReports && (
+                              <span
+                                className={styles.reportBar}
+                                style={{
+                                  height:
+                                    (entry.reports ?? 0) === 0
+                                      ? "0%"
+                                      : `${Math.max(
+                                          4,
+                                          ((entry.reports ?? 0) /
+                                            maximumDailyActivity) *
+                                            100,
+                                        )}%`,
+                                }}
+                                title={
+                                  locale === "ar"
+                                    ? `بلاغات: ${entry.reports ?? 0}`
+                                    : locale === "fr"
+                                      ? `Signalements : ${entry.reports ?? 0}`
+                                      : `Reports: ${entry.reports ?? 0}`
+                                }
+                              />
+                            )}
+                          </div>
+                          <time dateTime={entry.activity_date}>
+                            {new Intl.DateTimeFormat(locale, {
+                              weekday: "short",
+                            }).format(new Date(`${entry.activity_date}T12:00:00`))}
+                          </time>
+                        </div>
+                      ))}
+                    </div>
+                    <div className={styles.analyticsLegend}>
+                      {canViewChats && <span className={styles.conversationLegend}>{translateDashboard("المحادثات")}</span>}
+                      {canViewReports && <span className={styles.reportLegend}>{translateDashboard("البلاغات")}</span>}
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+
+            {admin.role === "super_admin" || admin.can_manage_settings ? (
+              <section className={styles.panel} aria-labelledby="settings-heading">
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h3 id="settings-heading">{translateDashboard("إعدادات النظام")}</h3>
+                    <p>{translateDashboard("رسالة عامة للزوار والتحكم في إيقاف المطابقة.")}</p>
+                  </div>
+                  <span
+                    className={`${styles.settingsState} ${
+                      runtimeMaintenanceMode
+                        ? styles.settingsStatePaused
+                        : runtimeMaintenanceMode === false
+                          ? styles.settingsStateRunning
+                          : styles.realtimeConnecting
+                    }`}
+                  >
+                    {runtimeMaintenanceMode === null
+                      ? translateDashboard("جارٍ التحقق من حالة المطابقة")
+                      : runtimeMaintenanceMode
+                        ? translateDashboard("المطابقة متوقفة")
+                        : translateDashboard("المطابقة تعمل")}
+                  </span>
+                </div>
+
+                {settingsLoading ? (
+                  <div className={styles.loadingCard} role="status">
+                    <LoaderCircle className={styles.spinner} size={18} />
+                    <span>{translateDashboard("جارٍ تحميل الإعدادات…")}</span>
+                  </div>
+                ) : settings ? (
+                  <form className={styles.settingsForm} onSubmit={saveSettings}>
+                    <label className={styles.settingToggle}>
+                      <input
+                        type="checkbox"
+                        checked={
+                          pendingMaintenanceMode ?? settingsDraft.maintenance_mode
+                        }
+                        onChange={(event) => {
+                          const nextMode = event.target.checked;
+                          setPendingMaintenanceMode(
+                            nextMode === settingsDraft.maintenance_mode
+                              ? null
+                              : nextMode,
+                          );
+                        }}
+                      />
+                      <span>
+                        <strong>{translateDashboard("وضع الصيانة وإيقاف المطابقة")}</strong>
+                        <small>
+                          {translateDashboard("عند التفعيل، تمنع قاعدة البيانات إنشاء طلبات مطابقة جديدة.")}</small>
+                      </span>
+                    </label>
+
+                    <div className={styles.usageLimitsGrid}>
+                      <label className={styles.field}>
+                        {translateDashboard("الحد الأقصى للرسائل لكل مستخدم في الدقيقة")}<input
+                          type="number"
+                          min={1}
+                          max={300}
+                          step={1}
+                          value={settingsDraft.max_messages_per_minute}
+                          onChange={(event) => {
+                            settingsDirtyRef.current = true;
+                            const value = Number(event.target.value);
+                            setSettingsDraft((current) => ({
+                              ...current,
+                              max_messages_per_minute: Number.isFinite(value)
+                                ? Math.min(300, Math.max(1, Math.trunc(value)))
+                                : current.max_messages_per_minute,
+                            }));
+                          }}
+                          required
+                        />
+                        <small>{translateDashboard("القيمة المسموحة من 1 إلى 300 رسالة.")}</small>
+                      </label>
+                      <label className={styles.field}>
+                        {translateDashboard("الانتظار بين طلبات المطابقة (ثانية)")}<input
+                          type="number"
+                          min={0}
+                          max={3600}
+                          step={1}
+                          value={settingsDraft.matchmaking_cooldown_seconds}
+                          onChange={(event) => {
+                            settingsDirtyRef.current = true;
+                            const value = Number(event.target.value);
+                            setSettingsDraft((current) => ({
+                              ...current,
+                              matchmaking_cooldown_seconds: Number.isFinite(value)
+                                ? Math.min(3600, Math.max(0, Math.trunc(value)))
+                                : current.matchmaking_cooldown_seconds,
+                            }));
+                          }}
+                          required
+                        />
+                        <small>{translateDashboard("القيمة المسموحة من 0 إلى 3600 ثانية.")}</small>
+                      </label>
+                      <label className={styles.field}>
+                        {translateDashboard("مهلة التطابق البديل مع ANY (ثانية)")}<input
+                          type="number"
+                          min={0}
+                          max={3600}
+                          step={1}
+                          value={settingsDraft.matchmaking_fallback_delay_seconds}
+                          onChange={(event) => {
+                            settingsDirtyRef.current = true;
+                            const value = Number(event.target.value);
+                            setSettingsDraft((current) => ({
+                              ...current,
+                              matchmaking_fallback_delay_seconds:
+                                Number.isFinite(value)
+                                  ? Math.min(3600, Math.max(0, Math.trunc(value)))
+                                  : current.matchmaking_fallback_delay_seconds,
+                            }));
+                          }}
+                          required
+                        />
+                        <small>
+                          {translateDashboard("لا يبدأ التطابق البديل إلا بعد مرور المهلة على الطرفين.")}</small>
+                      </label>
+                    </div>
+
+                    <label className={styles.matchingToggle}>
+                      <input
+                        type="checkbox"
+                        checked={settingsDraft.allow_any_country_fallback}
+                        onChange={(event) => {
+                          settingsDirtyRef.current = true;
+                          setSettingsDraft((current) => ({
+                            ...current,
+                            allow_any_country_fallback: event.target.checked,
+                          }));
+                        }}
+                      />
+                      <span>
+                        <strong>
+                          {translateDashboard("السماح بالتطابق مع من اختار ANY")}
+                        </strong>
+                        <small>
+                          {translateDashboard("لا يتجاوز هذا الخيار اللغة أو يطابق مستخدمين اختاروا دولًا مختلفة.")}</small>
+                      </span>
+                    </label>
+
+                    <label className={styles.field}>
+                      {translateDashboard("رسالة التنبيه العامة")}<textarea
+                        value={settingsDraft.announcement_text}
+                        maxLength={1000}
+                        onChange={(event) => {
+                          settingsDirtyRef.current = true;
+                          setSettingsDraft((current) => ({
+                            ...current,
+                            announcement_text: event.target.value,
+                          }));
+                        }}
+                      />
+                    </label>
+
+                    {pendingMaintenanceMode !== null && (
+                      <div className={styles.settingsConfirmation} role="alert">
+                        <TriangleAlert size={16} />
+                        <span>
+                          {pendingMaintenanceMode
+                            ? translateDashboard("سيؤدي هذا إلى إيقاف المطابقة الجديدة وإفراغ الطابور.")
+                            : translateDashboard("سيؤدي هذا إلى إعادة إتاحة المطابقة للزوار.")}
+                        </span>
+                        <button
+                          className={styles.secondaryButton}
+                          type="button"
+                          onClick={() => {
+                            settingsDirtyRef.current = true;
+                            setSettingsDraft((current) => ({
+                              ...current,
+                              maintenance_mode: pendingMaintenanceMode,
+                            }));
+                            setPendingMaintenanceMode(null);
+                          }}
+                        >
+                          {translateDashboard("تأكيد التغيير")}</button>
+                        <button
+                          className={styles.quietButton}
+                          type="button"
+                          onClick={() => setPendingMaintenanceMode(null)}
+                        >
+                          {translateDashboard("إلغاء")}</button>
+                      </div>
+                    )}
+
+                    <div className={styles.settingsFormActions}>
+                      <button
+                        className={styles.primaryButton}
+                        type="submit"
+                        disabled={settingsSaving || pendingMaintenanceMode !== null}
+                      >
+                        {settingsSaving ? (
+                          <LoaderCircle className={styles.spinner} size={17} />
+                        ) : (
+                          <Save size={17} />
+                        )}
+                        {translateDashboard("حفظ الإعدادات")}</button>
+                      <span className={styles.characterCount}>
+                        {settingsDraft.announcement_text.length}/1000
+                      </span>
+                    </div>
+                  </form>
+                ) : (
+                  <div className={styles.emptyState}>{translateDashboard("تعذّر جلب إعدادات النظام.")}</div>
+                )}
+              </section>
+            ) : null}
+
+            {canManageSettings && (
+              <section className={styles.panel} aria-labelledby="moderation-terms-heading">
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h3 id="moderation-terms-heading">{translateDashboard("عبارات المراجعة")}</h3>
+                    <p>
+                      {translateDashboard("تُعلّم الغرف التي تتضمن أي عبارة أدناه للمراجعة؛ ولا تمنع إرسال الرسائل.")}</p>
+                  </div>
+                  <CircleAlert size={19} color="#a9874e" aria-hidden="true" />
+                </div>
+
+                <form className={styles.termForm} onSubmit={addModerationTerm}>
+                  <label className={styles.field}>
+                    {translateDashboard("كلمة أو عبارة")}<input
+                      value={newTerm}
+                      maxLength={120}
+                      onChange={(event) => setNewTerm(event.target.value)}
+                      required
+                    />
+                  </label>
+                  <button
+                    className={styles.primaryButton}
+                    type="submit"
+                    disabled={termSaving || !newTerm.trim()}
+                  >
+                    {termSaving ? (
+                      <LoaderCircle className={styles.spinner} size={16} />
+                    ) : (
+                      <Plus size={16} />
+                    )}
+                    {translateDashboard("إضافة عبارة")}</button>
+                </form>
+
+                {termsLoading ? (
+                  <div className={styles.loadingCard} role="status">
+                    <LoaderCircle className={styles.spinner} size={18} />
+                    <span>{translateDashboard("جارٍ تحميل عبارات المراجعة…")}</span>
+                  </div>
+                ) : terms.length === 0 ? (
+                  <div className={styles.emptyState}>
+                    {translateDashboard("لا توجد عبارات مضافة؛ لن تظهر علامة الكلمات المحظورة على الغرف.")}</div>
+                ) : (
+                  <div className={styles.termList}>
+                    {terms.map((term) => (
+                      <div className={styles.termItem} key={term.id}>
+                        <bdi>{term.term}</bdi>
+                        <button
+                          className={styles.quietButton}
+                          type="button"
+                          aria-label={`${translateDashboard("حذف العبارة")} ${term.term}`}
+                          title={translateDashboard("حذف العبارة")}
+                          disabled={deletingTermId === term.id}
+                          onClick={() => void deleteModerationTerm(term)}
+                        >
+                          {deletingTermId === term.id ? (
+                            <LoaderCircle className={styles.spinner} size={15} />
+                          ) : (
+                            <Trash2 size={15} />
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {canManageSettings && (
+              <section className={styles.panel} aria-labelledby="blocked-content-heading">
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h3 id="blocked-content-heading">{translateDashboard("الكلمات والروابط المحظورة")}</h3>
+                    <p>
+                      {translateDashboard("تُرفض الرسائل المطابقة من قاعدة البيانات، حتى عند تجاوز الواجهة. أضف كلمة/عبارة أو نطاقًا مثل example.com.")}</p>
+                  </div>
+                  <Shield size={19} color="#a9874e" aria-hidden="true" />
+                </div>
+
+                <form className={styles.blockedPatternForm} onSubmit={addBlockedPattern}>
+                  <label className={styles.field}>
+                    {translateDashboard("نوع القاعدة")}<select
+                      value={newBlockedMatchType}
+                      onChange={(event) =>
+                        setNewBlockedMatchType(event.target.value as "phrase" | "link")
+                      }
+                    >
+                      <option value="phrase">{translateDashboard("كلمة أو عبارة")}</option>
+                      <option value="link">{translateDashboard("نطاق أو رابط")}</option>
+                    </select>
+                  </label>
+                  <label className={styles.field}>
+                    {newBlockedMatchType === "link" ? translateDashboard("النطاق") : translateDashboard("الكلمة أو العبارة")}
+                    <input
+                      value={newBlockedPattern}
+                      maxLength={200}
+                      onChange={(event) => setNewBlockedPattern(event.target.value)}
+                      placeholder={
+                        newBlockedMatchType === "link" ? "example.com" : translateDashboard("عبارة محظورة")
+                      }
+                      required
+                    />
+                  </label>
+                  <button
+                    className={styles.primaryButton}
+                    type="submit"
+                    disabled={blockedTermSaving || !newBlockedPattern.trim()}
+                  >
+                    {blockedTermSaving ? (
+                      <LoaderCircle className={styles.spinner} size={16} />
+                    ) : (
+                      <Plus size={16} />
+                    )}
+                    {translateDashboard("إضافة قاعدة")}</button>
+                </form>
+
+                {blockedTermsLoading ? (
+                  <div className={styles.loadingCard} role="status">
+                    <LoaderCircle className={styles.spinner} size={18} />
+                    <span>{translateDashboard("جارٍ تحميل قواعد المحتوى…")}</span>
+                  </div>
+                ) : blockedTermsError ? (
+                  <div
+                    className={`${styles.feedback} ${styles.treeErrorNotice}`}
+                    role="alert"
+                  >
+                    <span>
+                      {translateDashboard(blockedTermsError.message)}
+                      {blockedTermsError.diagnostic && (
+                        <code className={styles.errorDiagnostic} dir="ltr">
+                          {blockedTermsError.diagnostic}
+                        </code>
+                      )}
+                    </span>
+                    <button
+                      className={styles.secondaryButton}
+                      type="button"
+                      onClick={() => void loadBlockedTerms()}
+                    >
+                      <RefreshCw size={15} />
+                      {translateDashboard("إعادة المحاولة")}
+                    </button>
+                  </div>
+                ) : blockedTerms.length === 0 ? (
+                  <div className={styles.emptyState}>{translateDashboard("لا توجد قواعد حظر للمحتوى.")}</div>
+                ) : (
+                  <div className={styles.blockedPatternList}>
+                    {blockedTerms.map((entry) => (
+                      <article className={styles.blockedPatternItem} key={entry.id}>
+                        <div>
+                          <bdi>
+                            {entry.pattern}
+                          </bdi>
+                          <span>
+                            {entry.match_type === "link" ? translateDashboard("نطاق / رابط") : translateDashboard("كلمة / عبارة")}
+                          </span>
+                        </div>
+                        <span
+                          className={`${styles.statusBadge} ${
+                            entry.is_active ? styles.statusActive : styles.statusInactive
+                          }`}
+                        >
+                          {entry.is_active ? translateDashboard("فعّالة") : translateDashboard("متوقفة")}
+                        </span>
+                        <button
+                          className={styles.secondaryButton}
+                          type="button"
+                          disabled={togglingBlockedTermId === entry.id}
+                          onClick={() => void toggleBlockedPattern(entry)}
+                        >
+                          {togglingBlockedTermId === entry.id ? (
+                            <LoaderCircle className={styles.spinner} size={15} />
+                          ) : entry.is_active ? (
+                            <X size={15} />
+                          ) : (
+                            <Check size={15} />
+                          )}
+                          {entry.is_active ? translateDashboard("إيقاف") : translateDashboard("تفعيل")}
+                        </button>
+                        <button
+                          className={styles.quietButton}
+                          type="button"
+                          aria-label={`${translateDashboard("حذف قاعدة")} ${entry.pattern}`}
+                          disabled={togglingBlockedTermId === entry.id}
+                          onClick={() => void deleteBlockedPattern(entry)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+          </>
+        )}
+
+        {activeTab === "visitors" && canViewVisitorProfiles && (
+          <section aria-labelledby="visitor-profiles-heading">
+            <div className={styles.sectionIntro}>
+              <div>
+                <h2 id="visitor-profiles-heading">
+                  {translateDashboard("ملفات الزوار")}
+                </h2>
+                <p>
+                  {translateDashboard("عرض آمن لبيانات ملفات الزوار حسب صلاحيات المشرف.")}
+                </p>
+              </div>
+              <button
+                className={styles.secondaryButton}
+                type="button"
+                disabled={visitorProfilesLoading}
+                onClick={() => void loadVisitorProfiles()}
+              >
+                {visitorProfilesLoading ? (
+                  <LoaderCircle className={styles.spinner} size={16} />
+                ) : (
+                  <RefreshCw size={16} />
+                )}
+                {translateDashboard("تحديث الملفات")}
+              </button>
+            </div>
+
+            <div className={styles.visitorToolbar}>
+              <form
+                className={styles.visitorSearchForm}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setVisitorPage(0);
+                  setVisitorSearch(visitorSearchDraft.trim());
+                }}
+              >
+                <label className={styles.field}>
+                  {translateDashboard("البحث بالاسم أو اسم المستخدم")}
+                  <input
+                    type="search"
+                    value={visitorSearchDraft}
+                    maxLength={120}
+                    onChange={(event) => setVisitorSearchDraft(event.target.value)}
+                  />
+                </label>
+                <button className={styles.primaryButton} type="submit">
+                  <Search size={16} />
+                  {translateDashboard("بحث")}
+                </button>
+              </form>
+
+              <div
+                className={styles.visitorAccountFilters}
+                role="group"
+                aria-label={translateDashboard("تصفية حسب الحساب")}
+              >
+                {(
+                  [
+                    ["all", "الكل"],
+                    ["username", "أصحاب يوزر"],
+                    ["guest", "ضيوف"],
+                  ] as const
+                ).map(([filter, label]) => (
+                  <button
+                    className={`${styles.visitorFilterButton} ${
+                      visitorAccountFilter === filter
+                        ? styles.visitorFilterButtonActive
+                        : ""
+                    }`}
+                    key={filter}
+                    type="button"
+                    aria-pressed={visitorAccountFilter === filter}
+                    onClick={() => {
+                      setVisitorAccountFilter(filter);
+                      setVisitorPage(0);
+                    }}
+                  >
+                    {translateDashboard(label)}
+                  </button>
+                ))}
+              </div>
+
+              <div className={styles.visitorSelects}>
+                <label className={styles.field}>
+                  {translateDashboard("شريحة العمر")}
+                  <select
+                    value={visitorAgeFilter}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      if (isVisitorAgeFilter(value)) {
+                        setVisitorAgeFilter(value);
+                        setVisitorPage(0);
+                      }
+                    }}
+                  >
+                    <option value="all">{translateDashboard("كل الشرائح")}</option>
+                    {VISITOR_AGE_RANGES.map((ageRange) => (
+                      <option key={ageRange} value={ageRange}>
+                        {ageRange.replace("-", "–")}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  {translateDashboard("الترتيب")}
+                  <select
+                    value={visitorSort}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value;
+                      if (isVisitorSort(value)) {
+                        setVisitorSort(value);
+                        setVisitorPage(0);
+                      }
+                    }}
+                  >
+                    <option value="newest">{translateDashboard("الأحدث أولًا")}</option>
+                    <option value="oldest">{translateDashboard("الأقدم أولًا")}</option>
+                    <option value="recentlyUpdated">
+                      {translateDashboard("الأحدث تحديثًا")}
+                    </option>
+                    <option value="nameAscending">
+                      {translateDashboard("الاسم تصاعديًا")}
+                    </option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className={styles.visitorCount} aria-live="polite">
+              <span>{translateDashboard("إجمالي الملفات")}</span>
+              <strong>{visitorProfilesTotal.toLocaleString(locale)}</strong>
+              <span>
+                {translateDashboard("النتائج المطابقة")}{" "}
+                {visitorProfilesFiltered.toLocaleString(locale)}
+              </span>
+            </div>
+
+            {visitorProfilesLoading ? (
+              <div className={styles.loadingCard} role="status">
+                <LoaderCircle className={styles.spinner} size={18} />
+                <span>{translateDashboard("جارٍ تحميل ملفات الزوار…")}</span>
+              </div>
+            ) : visitorProfilesError ? (
+              <div
+                className={`${styles.feedback} ${styles.treeErrorNotice}`}
+                role="alert"
+              >
+                <span>
+                  {translateDashboard(visitorProfilesError.message)}
+                  {visitorProfilesError.diagnostic && (
+                    <code className={styles.errorDiagnostic} dir="ltr">
+                      {visitorProfilesError.diagnostic}
+                    </code>
+                  )}
+                </span>
+                <button
+                  className={styles.secondaryButton}
+                  type="button"
+                  onClick={() => void loadVisitorProfiles()}
+                >
+                  <RefreshCw size={15} />
+                  {translateDashboard("إعادة المحاولة")}
+                </button>
+              </div>
+            ) : visitorProfiles.length === 0 ? (
+              <div className={styles.emptyState}>
+                {translateDashboard("لا توجد ملفات زوار مطابقة.")}
+              </div>
+            ) : (
+              <div className={styles.visitorList}>
+                {visitorProfiles.map((profile) => (
+                  <article
+                    className={styles.visitorCard}
+                    key={profile.visitor_id}
+                  >
+                    <header className={styles.visitorCardHeader}>
+                      <div className={styles.visitorIdentity}>
+                        <strong>
+                          {profile.display_name ??
+                            translateDashboard("لم يحدد اسمًا ظاهرًا")}
+                        </strong>
+                        {profile.username ? (
+                          <bdi className={styles.visitorUsername} dir="ltr">
+                            @{profile.username}
+                          </bdi>
+                        ) : (
+                          <span className={styles.visitorUsername}>
+                            {translateDashboard("بدون يوزر")}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`${styles.statusBadge} ${
+                          profile.show_name
+                            ? styles.statusActive
+                            : styles.statusInactive
+                        }`}
+                      >
+                        {profile.show_name
+                          ? translateDashboard("الاسم ظاهر")
+                          : translateDashboard("الاسم مخفي")}
+                      </span>
+                    </header>
+
+                    <dl className={styles.visitorFacts}>
+                      <div>
+                        <dt>{translateDashboard("النوع")}</dt>
+                        <dd>
+                          {translateDashboard(
+                            profile.gender === "boy" ? "ذكر" : "أنثى",
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateDashboard("شريحة العمر")}</dt>
+                        <dd>{profile.age_range.replace("-", "–")}</dd>
+                      </div>
+                      <div>
+                        <dt>{translateDashboard("تاريخ التسجيل")}</dt>
+                        <dd>{formatDate(profile.created_at, locale)}</dd>
+                      </div>
+                      <div>
+                        <dt>{translateDashboard("آخر تحديث")}</dt>
+                        <dd>{formatDate(profile.updated_at, locale)}</dd>
+                      </div>
+                      {canBanIps && (
+                        <div>
+                          <dt>IP</dt>
+                          <dd>
+                            {profile.ip_address ? (
+                              <bdi dir="ltr">{profile.ip_address}</bdi>
+                            ) : (
+                              translateDashboard("غير متوفر")
+                            )}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {!visitorProfilesLoading &&
+              !visitorProfilesError &&
+              visitorProfilesFiltered > VISITOR_PAGE_SIZE && (
+                <nav
+                  className={styles.visitorPagination}
+                  aria-label={translateDashboard("صفحات ملفات الزوار")}
+                >
+                  <button
+                    className={styles.secondaryButton}
+                    type="button"
+                    disabled={visitorPage === 0}
+                    onClick={() => setVisitorPage((page) => Math.max(0, page - 1))}
+                  >
+                    {translateDashboard("السابق")}
+                  </button>
+                  <span>
+                    {visitorPage + 1} {translateDashboard("من")}{" "}
+                    {visitorPageCount.toLocaleString(locale)}
+                  </span>
+                  <button
+                    className={styles.secondaryButton}
+                    type="button"
+                    disabled={visitorPage + 1 >= visitorPageCount}
+                    onClick={() =>
+                      setVisitorPage((page) =>
+                        Math.min(visitorPageCount - 1, page + 1),
+                      )
+                    }
+                  >
+                    {translateDashboard("التالي")}
+                  </button>
+                </nav>
+              )}
+          </section>
+        )}
+
+        {activeTab === "wanasTree" && canViewChats && (
+          <section aria-labelledby="wanas-tree-heading">
+            <div className={styles.sectionIntro}>
+              <h2 id="wanas-tree-heading">{translateDashboard("شجرة وَنَس")}</h2>
+              <p>
+                {translateDashboard("مراقبة مجمّعة لحركة الانتظار والمحادثات حسب اللغة والدولة، دون عرض بيانات المستخدمين أو محتوى الرسائل.")}</p>
+              {wanasTree && (
+                <small className={styles.treeUpdated}>
+                  {translateDashboard("آخر تحديث:")}{" "}
+                  {formatDate(wanasTree.generated_at, locale)}
+                </small>
+              )}
+            </div>
+
+            {wanasTreeError && (
+              <div className={`${styles.feedback} ${styles.treeErrorNotice}`} role="alert">
+                <span>
+                  {translateDashboard(wanasTreeError.message)}
+                  {wanasTreeError.diagnostic && (
+                    <code className={styles.errorDiagnostic} dir="ltr">
+                      {wanasTreeError.diagnostic}
+                    </code>
+                  )}
+                </span>
+                <button
+                  className={styles.secondaryButton}
+                  type="button"
+                  onClick={() => void loadWanasTree()}
+                >
+                  <RefreshCw size={15} />
+                  {translateDashboard("إعادة المحاولة")}
+                </button>
+              </div>
+            )}
+
+            {wanasTreeLoading && !wanasTree ? (
+              <div className={styles.loadingCard} role="status">
+                <LoaderCircle className={styles.spinner} size={18} />
+                <span>{translateDashboard("جارٍ تحميل شجرة وَنَس…")}</span>
+              </div>
+            ) : wanasTree ? (
+              <>
+                <div className={`${styles.analyticsSummary} ${styles.treeSummary}`}>
+                  <article>
+                    <span>{translateDashboard("الباحثون الآن")}</span>
+                    <strong>{wanasTree.summary.waiting_count.toLocaleString(locale)}</strong>
+                  </article>
+                  <article>
+                    <span>{translateDashboard("المحادثات النشطة")}</span>
+                    <strong>{wanasTree.summary.active_rooms.toLocaleString(locale)}</strong>
+                  </article>
+                  <article>
+                    <span>{translateDashboard("نسبة التطابق التام (آخر 24 ساعة)")}</span>
+                    <strong>
+                      {wanasTree.summary.exact_match_percentage === null
+                        ? "—"
+                        : `${wanasTree.summary.exact_match_percentage.toLocaleString(
+                            locale,
+                            { maximumFractionDigits: 1 },
+                          )}%`}
+                    </strong>
+                  </article>
+                  <article>
+                    <span>{translateDashboard("متوسط الانتظار بالثواني (آخر 24 ساعة)")}</span>
+                    <strong>
+                      {wanasTree.summary.average_wait_seconds === null
+                        ? "—"
+                        : Math.round(
+                            wanasTree.summary.average_wait_seconds,
+                          ).toLocaleString(locale)}
+                    </strong>
+                  </article>
+                </div>
+
+                <section className={styles.panel} aria-labelledby="wanas-tree-branches">
+                  <div className={styles.panelHeader}>
+                    <div>
+                      <h3 id="wanas-tree-branches">{translateDashboard("فروع المطابقة")}</h3>
+                      <p>
+                        {translateDashboard("تُحدّث البيانات تلقائيًا كل 15 ثانية ومع تغيّر الطابور أو الغرف.")}</p>
+                    </div>
+                    <button
+                      className={styles.quietButton}
+                      type="button"
+                      onClick={() => void loadWanasTree()}
+                      aria-label={translateDashboard("تحديث شجرة وَنَس")}
+                      title={translateDashboard("تحديث شجرة وَنَس")}
+                    >
+                      <RefreshCw size={17} />
+                    </button>
+                  </div>
+
+                  {wanasTreeGroups.length === 0 ? (
+                    <div className={styles.emptyState}>
+                      {translateDashboard("لا توجد فروع انتظار أو محادثات نشطة حاليًا.")}</div>
+                  ) : (
+                    <div className={styles.treeGroups}>
+                      {wanasTreeGroups.map(([languageCode, branches]) => (
+                        <section className={styles.treeLanguageGroup} key={languageCode}>
+                          <h4 dir="ltr">{languageCode}</h4>
+                          <div className={styles.treeBranches}>
+                            {branches.map((branch) => (
+                              <article
+                                className={styles.treeBranch}
+                                key={`${branch.language_code}-${branch.country_code}`}
+                              >
+                                <div className={styles.treeBranchHeader}>
+                                  <strong dir="ltr">{branch.country_code}</strong>
+                                  <span
+                                    className={`${styles.treeStatus} ${
+                                      branch.status === "active"
+                                        ? styles.treeStatusActive
+                                        : branch.status === "both"
+                                          ? styles.treeStatusBoth
+                                          : styles.treeStatusWaiting
+                                    }`}
+                                  >
+                                    {translateDashboard(
+                                      branch.status === "both"
+                                        ? "نشط وانتظار"
+                                        : branch.status === "active"
+                                          ? "نشط"
+                                          : "انتظار",
+                                    )}
+                                  </span>
+                                </div>
+                                <dl className={styles.treeBranchMetrics}>
+                                  <div>
+                                    <dt>{translateDashboard("منتظرون")}</dt>
+                                    <dd>{branch.waiting_count.toLocaleString(locale)}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>{translateDashboard("محادثات نشطة")}</dt>
+                                    <dd>{branch.active_rooms.toLocaleString(locale)}</dd>
+                                  </div>
+                                </dl>
+                              </article>
+                            ))}
+                          </div>
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            ) : (
+              null
+            )}
+          </section>
+        )}
+
+        {activeTab === "admins" && canManageAdmins && (
+          <section aria-labelledby="admins-heading">
+            <div className={styles.sectionIntro}>
+              <h2 id="admins-heading">{translateDashboard("إدارة المشرفين")}</h2>
+              <p>
+                {translateDashboard("فعّل الحسابات وحدّث الصلاحيات. تُسجّل جميع التغييرات تلقائيًا في سجل النشاط.")}</p>
+            </div>
+
+            {adminsLoading ? (
+              <div className={styles.loadingCard} role="status">
+                <LoaderCircle className={styles.spinner} size={18} />
+                <span>{translateDashboard("جارٍ تحميل المشرفين…")}</span>
+              </div>
+            ) : filteredAdmins.length === 0 ? (
+              <div className={styles.emptyState}>{translateDashboard("لا يوجد مشرفون لعرضهم.")}</div>
+            ) : (
+              <div className={styles.adminList}>
+                {filteredAdmins.map((entry) => {
+                  const canEditEntry =
+                    entry.user_id !== admin.user_id &&
+                    (entry.role !== "super_admin" || admin.role === "super_admin");
+                  const isEditing = editingAdminId === entry.user_id;
+                  return (
+                    <article className={styles.adminCard} key={entry.user_id}>
+                      <div className={styles.adminCardHeader}>
+                        <div className={styles.adminIdentity}>
+                          <strong className={styles.adminEmail}>{entry.email}</strong>
+                          <span className={styles.adminMeta}>
+                            <span className={styles.roleBadge}>
+                              {entry.role === "super_admin" ? translateDashboard("مشرف عام") : translateDashboard("مشرف")}
+                            </span>
+                            <span
+                              className={`${styles.statusBadge} ${
+                                entry.is_active ? styles.statusActive : styles.statusInactive
+                              }`}
+                            >
+                              {entry.is_active ? translateDashboard("نشط") : translateDashboard("معطّل")}
+                            </span>
+                            <span>
+                              {translateDashboard("أُضيف")}{" "}
+                              {formatDate(entry.created_at, locale)}
+                            </span>
+                          </span>
+                        </div>
+                        {canEditEntry && (
+                          <div className={styles.adminActions}>
+                            <button
+                              className={
+                                entry.is_active ? styles.dangerButton : styles.secondaryButton
+                              }
+                              type="button"
+                              disabled={savingAdminId === entry.user_id}
+                              onClick={() => void toggleAdminActive(entry)}
+                            >
+                              {savingAdminId === entry.user_id ? (
+                                <LoaderCircle className={styles.spinner} size={15} />
+                              ) : entry.is_active ? (
+                                <X size={15} />
+                              ) : (
+                                <Check size={15} />
+                              )}
+                              {entry.is_active ? translateDashboard("تعطيل الحساب") : translateDashboard("تفعيل الحساب")}
+                            </button>
+                            <button
+                              className={styles.secondaryButton}
+                              type="button"
+                              onClick={() => {
+                                setEditingAdminId(isEditing ? null : entry.user_id);
+                                setPermissionDraft(
+                                  isEditing ? null : getAdminPermissions(entry),
+                                );
+                              }}
+                            >
+                              <Shield size={15} />
+                              {isEditing ? translateDashboard("إلغاء") : translateDashboard("الصلاحيات")}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={styles.permissionSummary} aria-label={translateDashboard("الصلاحيات الممنوحة")}>
+                        {PERMISSIONS.filter(({ key }) => entry[key]).map(({ key, label }) => (
+                          <span className={styles.permissionChip} key={key}>
+                            <Check size={12} />
+                            {translateDashboard(label)}
+                          </span>
+                        ))}
+                        {entry.role === "super_admin" && (
+                          <span className={styles.permissionChip}>
+                            <ShieldCheck size={12} />
+                            {translateDashboard("جميع الصلاحيات")}</span>
+                        )}
+                      </div>
+
+                      {isEditing && permissionDraft && (
+                        <div className={styles.permissionGrid}>
+                          {PERMISSIONS.map(({ key, label }) => (
+                            <label className={styles.permissionOption} key={key}>
+                              <input
+                                type="checkbox"
+                                checked={permissionDraft[key]}
+                                disabled={admin.role !== "super_admin" && !admin[key]}
+                                onChange={(event) =>
+                                  setPermissionDraft((current) =>
+                                    current
+                                      ? { ...current, [key]: event.target.checked }
+                                      : current,
+                                  )
+                                }
+                              />
+                              <span>{translateDashboard(label)}</span>
+                            </label>
+                          ))}
+                          <button
+                            className={styles.primaryButton}
+                            type="button"
+                            disabled={savingAdminId === entry.user_id}
+                            onClick={() => void saveAdminPermissions(entry.user_id)}
+                          >
+                            {savingAdminId === entry.user_id ? (
+                              <LoaderCircle className={styles.spinner} size={16} />
+                            ) : (
+                              <Save size={16} />
+                            )}
+                            {translateDashboard("حفظ الصلاحيات")}</button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "reports" && canViewReports && (
+          <section aria-labelledby="reports-heading">
+            <div className={styles.sectionIntro}>
+              <h2 id="reports-heading">{translateDashboard("الشكاوى والإبلاغات")}</h2>
+              <p>{translateDashboard("راجع تفاصيل البلاغات، وافحص المحادثة المرتبطة، وحدّث حالة المعالجة.")}</p>
+            </div>
+
+            <div className={styles.listToolbar}>
+              <label className={styles.field}>
+                {translateDashboard("حالة البلاغ")}<select
+                  value={reportFilter}
+                  onChange={(event) => {
+                    setReportsLoading(true);
+                    setReportFilter(event.target.value as ReportFilter);
+                  }}
+                >
+                  <option value="all">{translateDashboard("الكل")}</option>
+                  <option value="pending">{translateDashboard("قيد المراجعة")}</option>
+                  <option value="reviewed">{translateDashboard("تمت المراجعة")}</option>
+                  <option value="dismissed">{translateDashboard("مرفوض")}</option>
+                </select>
+              </label>
+              <span className={styles.resultCount}>
+                {filteredReports.length.toLocaleString(locale)}{" "}
+                {translateDashboard("من")} {reports.length.toLocaleString(locale)}{" "}
+                {locale === "ar"
+                  ? translateDashboard("بلاغ")
+                  : translateDashboard("البلاغات")}
+              </span>
+              <button
+                className={styles.secondaryButton}
+                type="button"
+                onClick={exportFilteredReports}
+                disabled={filteredReports.length === 0}
+              >
+                <Download size={15} />
+                {translateDashboard("تصدير CSV")}</button>
+            </div>
+
+            {reportsLoading ? (
+              <div className={styles.loadingCard} role="status">
+                <LoaderCircle className={styles.spinner} size={18} />
+                <span>{translateDashboard("جارٍ تحميل البلاغات…")}</span>
+              </div>
+            ) : filteredReports.length === 0 ? (
+              <div className={styles.emptyState}>{translateDashboard("لا توجد بلاغات بهذه الحالة.")}</div>
+            ) : (
+              <div className={styles.reportList}>
+                {filteredReports.map((report) => (
+                  <article className={styles.reportCard} key={report.id}>
+                    <div className={styles.reportHeader}>
+                      <div className={styles.reportStatusLine}>
+                        <span
+                          className={`${styles.statusBadge} ${
+                            report.status === "pending"
+                              ? styles.statusPending
+                              : report.status === "reviewed"
+                                ? styles.statusActive
+                                : styles.statusInactive
+                          }`}
+                        >
+                          {translateDashboard(
+                            REPORT_STATUS_LABELS[report.status] ?? report.status,
+                          )}
+                        </span>
+                        <time dateTime={report.created_at}>
+                          {formatDate(report.created_at, locale)}
+                        </time>
+                      </div>
+                      <span className={styles.reportId}>
+                        {translateDashboard("بلاغ")}{" "}
+                        <bdi dir="ltr">{shortId(report.id)}</bdi>
+                      </span>
+                    </div>
+
+                    <p className={styles.reportReason}>{report.reason}</p>
+
+                    <dl className={styles.reportDetails}>
+                      <div>
+                        <dt>{translateDashboard("الغرفة")}</dt>
+                        <dd>
+                          <bdi dir="ltr">{report.room_id}</bdi>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateDashboard("المُبلَّغ عنه")}</dt>
+                        <dd>
+                          <bdi dir="ltr">{report.reported_user_id}</bdi>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateDashboard("عنوان IP المسجّل")}</dt>
+                        <dd>
+                          {report.reported_ip_address ? (
+                            <bdi dir="ltr">{report.reported_ip_address}</bdi>
+                          ) : (
+                            translateDashboard("غير متوفر")
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{translateDashboard("حالة الغرفة")}</dt>
+                        <dd>{report.room_active ? translateDashboard("نشطة") : translateDashboard("منتهية")}</dd>
+                      </div>
+                    </dl>
+
+                    <div className={styles.actionRow}>
+                      <button
+                        className={styles.secondaryButton}
+                        type="button"
+                        onClick={() => void reviewConversation(report)}
+                      >
+                        <MessageSquareText size={16} />
+                        {translateDashboard("مراجعة المحادثة")}</button>
+                      <button
+                        className={styles.secondaryButton}
+                        type="button"
+                        disabled={
+                          report.status === "reviewed" ||
+                          reportStatusSavingId === report.id
+                        }
+                        onClick={() => void setReportStatus(report, "reviewed")}
+                      >
+                        {reportStatusSavingId === report.id ? (
+                          <LoaderCircle className={styles.spinner} size={15} />
+                        ) : (
+                          <Check size={15} />
+                        )}
+                        {translateDashboard("تمت المراجعة")}</button>
+                      <button
+                        className={styles.secondaryButton}
+                        type="button"
+                        onClick={() => {
+                          setWarningReport(report);
+                          setWarningText(null);
+                        }}
+                      >
+                        <TriangleAlert size={15} />
+                        {translateDashboard("تحذير المستخدم")}</button>
+                      {canViewChats && report.room_active && (
+                        <button
+                          className={styles.dangerButton}
+                          type="button"
+                          disabled={endingRoom}
+                          onClick={() => void endReportedRoom(report)}
+                        >
+                          {endingRoom ? (
+                            <LoaderCircle className={styles.spinner} size={15} />
+                          ) : (
+                            <X size={15} />
+                          )}
+                          {translateDashboard("إنهاء الغرفة")}</button>
+                      )}
+                      <button
+                        className={styles.dangerButton}
+                        type="button"
+                        disabled={
+                          report.status === "dismissed" ||
+                          reportStatusSavingId === report.id
+                        }
+                        onClick={() => void setReportStatus(report, "dismissed")}
+                      >
+                        <X size={15} />
+                        {translateDashboard("إغلاق / تجاهل")}</button>
+                      {canBanIps && (
+                        <button
+                          className={styles.dangerButton}
+                          type="button"
+                          disabled={!report.reported_ip_address}
+                          title={
+                            report.reported_ip_address
+                              ? translateDashboard("حظر عنوان IP المسجّل للمستخدم")
+                              : translateDashboard("لا يوجد عنوان IP مسجّل لهذا المستخدم")
+                          }
+                          onClick={() => {
+                            if (!report.reported_ip_address) return;
+                            openBanDialog({
+                              ipAddress: report.reported_ip_address,
+                              userId: report.reported_user_id,
+                              roomId: report.room_id,
+                              reportId: report.id,
+                              description: `${translateDashboard("المُبلَّغ عنه في البلاغ")} ${shortId(report.id)}`,
+                            });
+                          }}
+                        >
+                          <Ban size={15} />
+                          {translateDashboard("حظر IP")}</button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "chats" && canViewChats && (
+          <section aria-labelledby="chats-heading">
+            <div className={styles.sectionIntro}>
+              <h2 id="chats-heading">{translateDashboard("قراءة المحادثات")}</h2>
+              <p>
+                {translateDashboard("تُسجّل مشاهدة قائمة الغرف وفتح سجل الرسائل في سجل نشاط المشرفين.")}</p>
+            </div>
+
+            <form
+              className={styles.roomSearchForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                setChatRoomsLoading(true);
+                setRoomSearchApplied(roomSearchDraft);
+              }}
+            >
+              <label className={`${styles.field} ${styles.roomSearchField}`}>
+                {translateDashboard("البحث بمعرّف الغرفة")}<input
+                  className={styles.ltrInput}
+                  dir="ltr"
+                  value={roomSearchDraft}
+                  onChange={(event) => setRoomSearchDraft(event.target.value)}
+                  placeholder="UUID"
+                />
+              </label>
+              <label className={styles.field}>
+                {translateDashboard("الحالة")}<select
+                  value={chatStatusFilter}
+                  onChange={(event) => {
+                    setChatRoomsLoading(true);
+                    setChatStatusFilter(event.target.value as ChatFilter);
+                  }}
+                >
+                  <option value="all">{translateDashboard("كل الغرف")}</option>
+                  <option value="active">{translateDashboard("نشطة")}</option>
+                  <option value="ended">{translateDashboard("منتهية")}</option>
+                </select>
+              </label>
+              <button
+                className={styles.primaryButton}
+                type="submit"
+                disabled={chatRoomsLoading}
+              >
+                {chatRoomsLoading ? (
+                  <LoaderCircle className={styles.spinner} size={16} />
+                ) : (
+                  <Search size={16} />
+                )}
+                {translateDashboard("بحث")}</button>
+            </form>
+
+            {chatRoomsLoading ? (
+              <div className={styles.loadingCard} role="status">
+                <LoaderCircle className={styles.spinner} size={18} />
+                <span>{translateDashboard("جارٍ تحميل الغرف…")}</span>
+              </div>
+            ) : (
+              <div className={styles.chatLayout}>
+                <div className={styles.roomList}>
+                  {filteredRooms.length === 0 ? (
+                    <div className={styles.emptyState}>{translateDashboard("لا توجد غرف مطابقة.")}</div>
+                  ) : (
+                    filteredRooms.map((room) => (
+                      <button
+                        className={`${styles.roomCard} ${
+                          selectedRoom?.room_id === room.room_id
+                            ? styles.roomCardSelected
+                            : ""
+                        }`}
+                        key={room.room_id}
+                        type="button"
+                        onClick={() => void openChatRoom(room)}
+                      >
+                        <span className={styles.roomCardTop}>
+                          <span
+                            className={`${styles.statusBadge} ${
+                              room.status === "active"
+                                ? styles.statusActive
+                                : styles.statusInactive
+                            }`}
+                          >
+                            {room.status === "active" ? translateDashboard("نشطة") : translateDashboard("منتهية")}
+                          </span>
+                          <time dateTime={room.created_at}>
+                            {formatDate(room.created_at, locale)}
+                          </time>
+                        </span>
+                        <bdi className={styles.roomCardId} dir="ltr">
+                          {room.room_id}
+                        </bdi>
+                        <span className={styles.roomFlags}>
+                          {room.has_reports && (
+                            <span className={styles.reportFlag}>
+                              <Flag size={13} />
+                              {translateDashboard("عليها بلاغ")}</span>
+                          )}
+                          {room.has_flagged_words && (
+                            <span className={styles.wordFlag}>
+                              <CircleAlert size={13} />
+                              {translateDashboard("عبارة للمراجعة")}</span>
+                          )}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                  {chatRooms.length === 500 && (
+                    <p className={styles.limitNotice}>{translateDashboard("تُعرض أحدث 500 غرفة؛ استخدم البحث للتضييق.")}</p>
+                  )}
+                </div>
+
+                <section className={styles.roomViewer} aria-label={translateDashboard("تفاصيل الغرفة")}>
+                  {!selectedRoom ? (
+                    <div className={styles.emptyState}>
+                      {translateDashboard("اختر غرفة لعرض الرسائل وإجراءات الإشراف.")}</div>
+                  ) : (
+                    <>
+                      <div className={styles.roomViewerHeader}>
+                        <div>
+                          <span
+                            className={`${styles.statusBadge} ${
+                              selectedRoom.status === "active"
+                                ? styles.statusActive
+                                : styles.statusInactive
+                            }`}
+                          >
+                            {selectedRoom.status === "active" ? translateDashboard("نشطة") : translateDashboard("منتهية")}
+                          </span>
+                          <h3>
+                            <bdi dir="ltr">{selectedRoom.room_id}</bdi>
+                          </h3>
+                          <p>
+                            {translateDashboard("أُنشئت")}{" "}
+                            {formatDate(selectedRoom.created_at, locale)}
+                          </p>
+                        </div>
+                        {selectedRoom.status === "active" && (
+                          <button
+                            className={styles.dangerButton}
+                            type="button"
+                            onClick={() => void endSelectedRoom()}
+                            disabled={endingRoom}
+                          >
+                            {endingRoom ? (
+                              <LoaderCircle className={styles.spinner} size={15} />
+                            ) : (
+                              <X size={15} />
+                            )}
+                            {translateDashboard("إنهاء الغرفة إجباريًا")}</button>
+                        )}
+                      </div>
+
+                      <div className={styles.participantList}>
+                        {[
+                          {
+                            userId: selectedRoom.user_one_id,
+                            label: translateDashboard("الطرف الأول"),
+                          },
+                          {
+                            userId: selectedRoom.user_two_id,
+                            label: translateDashboard("الطرف الثاني"),
+                          },
+                        ].map((participant) => {
+                          const ip = selectedRoomIps.find(
+                            (entry) => entry.user_id === participant.userId,
+                          )?.ip_address;
+                          return (
+                            <div
+                              className={styles.participantCard}
+                              key={participant.userId}
+                            >
+                              <span>{participant.label}</span>
+                              <bdi dir="ltr">{shortId(participant.userId)}</bdi>
+                              {canBanIps && (
+                                <>
+                                  <bdi className={styles.participantIp} dir="ltr">
+                                    {ip ?? translateDashboard("IP غير مسجّل")}
+                                  </bdi>
+                                  <button
+                                    className={styles.dangerButton}
+                                    type="button"
+                                    disabled={!ip}
+                                    onClick={() => {
+                                      if (!ip) return;
+                                      openBanDialog({
+                                        ipAddress: ip,
+                                        userId: participant.userId,
+                                        roomId: selectedRoom.room_id,
+                                        reportId: null,
+                                        description: `${translateDashboard("عنوان IP لـ")} ${participant.label}`,
+                                      });
+                                    }}
+                                  >
+                                    <Ban size={14} />
+                                    {translateDashboard("حظر IP")}</button>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className={styles.roomMessages}>
+                        <div className={styles.messagesHeading}>
+                          <h4>{translateDashboard("سجل الرسائل الكامل")}</h4>
+                          <span>
+                            {selectedRoomMessages.length.toLocaleString(locale)}{" "}
+                            {translateDashboard("رسالة")}
+                          </span>
+                        </div>
+                        {selectedRoomLoading ? (
+                          <div className={styles.loadingCard} role="status">
+                            <LoaderCircle className={styles.spinner} size={18} />
+                            <span>{translateDashboard("جارٍ تحميل سجل الرسائل…")}</span>
+                          </div>
+                        ) : (
+                          <MessageTimeline
+                            messages={selectedRoomMessages}
+                            firstUserId={selectedRoom.user_one_id}
+                            secondUserId={selectedRoom.user_two_id}
+                            firstLabel={translateDashboard("الطرف الأول")}
+                            secondLabel={translateDashboard("الطرف الثاني")}
+                          />
+                        )}
+                      </div>
+                    </>
+                  )}
+                </section>
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "bans" && canBanIps && (
+          <section aria-labelledby="bans-heading">
+            <div className={styles.sectionIntro}>
+              <h2 id="bans-heading">{translateDashboard("إدارة حظر عناوين IP")}</h2>
+              <p>{translateDashboard("تُنهى الغرفة النشطة تلقائيًا عند حظر عنوان IP من بلاغ أو محادثة.")}</p>
+            </div>
+
+            <section className={styles.panel} aria-labelledby="manual-ban-heading">
+              <div className={styles.panelHeader}>
+                <div>
+                  <h3 id="manual-ban-heading">{translateDashboard("إضافة حظر يدوي")}</h3>
+                  <p>{translateDashboard("أدخل عنوان IPv4 أو IPv6 وسببًا واضحًا للحظر.")}</p>
+                </div>
+                <Ban size={19} color="#a9874e" aria-hidden="true" />
+              </div>
+
+              <form className={styles.manualBanForm} onSubmit={submitManualBan}>
+                <label className={styles.field}>
+                  {translateDashboard("عنوان IP")}<input
+                    className={styles.ltrInput}
+                    dir="ltr"
+                    inputMode="text"
+                    value={manualIp}
+                    onChange={(event) => setManualIp(event.target.value)}
+                    placeholder="192.0.2.1"
+                    required
+                  />
+                </label>
+                <label className={styles.field}>
+                  {translateDashboard("مدة الحظر")}<select
+                    value={manualDuration}
+                    onChange={(event) =>
+                      setManualDuration(event.target.value as BanDuration)
+                    }
+                  >
+                    {Object.entries(BAN_DURATION_LABELS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {translateDashboard(label)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  {translateDashboard("سبب الحظر")}<textarea
+                    value={manualReason}
+                    maxLength={2000}
+                    onChange={(event) => setManualReason(event.target.value)}
+                    required
+                  />
+                </label>
+                <button
+                  className={styles.dangerButton}
+                  type="submit"
+                  disabled={banSaving || !manualIp.trim() || !manualReason.trim()}
+                >
+                  {banSaving ? (
+                    <LoaderCircle className={styles.spinner} size={16} />
+                  ) : (
+                    <Ban size={16} />
+                  )}
+                  {translateDashboard("حظر عنوان IP")}</button>
+              </form>
+            </section>
+
+            <div className={styles.panel}>
+              <div className={styles.panelHeader}>
+                <div>
+                  <h3>{translateDashboard("العناوين المحظورة حاليًا")}</h3>
+                  <p>
+                    {filteredBannedIps.length.toLocaleString(locale)}{" "}
+                    {translateDashboard("من")} {bannedIps.length.toLocaleString(locale)}{" "}
+                    {translateDashboard("حظر نشط")}
+                  </p>
+                </div>
+              </div>
+
+              {bannedIpsLoading ? (
+                <div className={styles.loadingCard} role="status">
+                  <LoaderCircle className={styles.spinner} size={18} />
+                  <span>{translateDashboard("جارٍ تحميل عناوين IP…")}</span>
+                </div>
+              ) : filteredBannedIps.length === 0 ? (
+                <div className={styles.emptyState}>{translateDashboard("لا توجد عناوين IP محظورة حاليًا.")}</div>
+              ) : (
+                <div className={styles.banList}>
+                  {filteredBannedIps.map((entry) => (
+                    <article className={styles.banCard} key={entry.ip_address}>
+                      <div className={styles.banCardHeader}>
+                        <bdi className={styles.banIp} dir="ltr">
+                          {entry.ip_address}
+                        </bdi>
+                        <button
+                          className={styles.secondaryButton}
+                          type="button"
+                          disabled={unbanningIp === entry.ip_address}
+                          onClick={() => void unbanIp(entry.ip_address)}
+                        >
+                          {unbanningIp === entry.ip_address ? (
+                            <LoaderCircle className={styles.spinner} size={15} />
+                          ) : (
+                            <X size={15} />
+                          )}
+                          {translateDashboard("فك الحظر")}</button>
+                      </div>
+                      <p className={styles.banReason}>{entry.reason}</p>
+                      <dl className={styles.banMeta}>
+                        <div>
+                          <dt>{translateDashboard("نفّذ الحظر")}</dt>
+                          <dd>{entry.banned_by_email ?? shortId(entry.banned_by)}</dd>
+                        </div>
+                        <div>
+                          <dt>{translateDashboard("تاريخ الإنشاء")}</dt>
+                          <dd>{formatDate(entry.created_at, locale)}</dd>
+                        </div>
+                        <div>
+                          <dt>{translateDashboard("الانتهاء")}</dt>
+                          <dd>
+                            {entry.expires_at
+                              ? formatDate(entry.expires_at, locale)
+                              : translateDashboard("حظر دائم")}
+                          </dd>
+                        </div>
+                      </dl>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "activity" && canSeeAudit && (
+          <section aria-labelledby="activity-heading">
+            <div className={styles.sectionIntro}>
+              <h2 id="activity-heading">{translateDashboard("سجل نشاط المشرفين")}</h2>
+              <p>{translateDashboard("أحدث 100 إجراء إداري مسجّل في النظام.")}</p>
+            </div>
+
+            <div className={styles.listToolbar}>
+              <label className={styles.field}>
+                {translateDashboard("نوع الإجراء")}<select
+                  value={auditActionFilter}
+                  onChange={(event) => setAuditActionFilter(event.target.value)}
+                >
+                  <option value="all">{translateDashboard("كل الإجراءات")}</option>
+                  {[...new Set(auditEntries.map((entry) => entry.action))]
+                    .sort()
+                    .map((action) => (
+                      <option key={action} value={action}>
+                        {translateDashboard(ACTION_LABELS[action] ?? action)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <span className={styles.resultCount}>
+                {filteredAuditEntries.length.toLocaleString(locale)}{" "}
+                {translateDashboard("إجراء")}
+              </span>
+              <button
+                className={styles.secondaryButton}
+                type="button"
+                onClick={exportFilteredAudit}
+                disabled={filteredAuditEntries.length === 0}
+              >
+                <Download size={15} />
+                {translateDashboard("تصدير CSV")}</button>
+            </div>
+
+            {auditLoading ? (
+              <div className={styles.loadingCard} role="status">
+                <LoaderCircle className={styles.spinner} size={18} />
+                <span>{translateDashboard("جارٍ تحميل سجل النشاط…")}</span>
+              </div>
+            ) : filteredAuditEntries.length === 0 ? (
+              <div className={styles.emptyState}>{translateDashboard("لا توجد إجراءات مسجّلة بعد.")}</div>
+            ) : (
+              <div className={styles.auditList}>
+                {filteredAuditEntries.map((entry) => (
+                  <article className={styles.auditCard} key={entry.id}>
+                    <div className={styles.auditHeader}>
+                      <strong className={styles.auditTitle}>
+                        {translateDashboard(
+                          ACTION_LABELS[entry.action] ?? entry.action,
+                        )}{" "}
+                        {translateDashboard(
+                          TARGET_LABELS[entry.target_type] ?? entry.target_type,
+                        )}
+                      </strong>
+                      <span className={styles.auditMeta}>
+                        <span>{auditEmails[entry.admin_id] ?? shortId(entry.admin_id)}</span>
+                        <time dateTime={entry.created_at}>
+                          {formatDate(entry.created_at, locale)}
+                        </time>
+                      </span>
+                    </div>
+                    <div className={styles.auditMeta}>
+                      {translateDashboard("العنصر:")}{" "}
+                      <bdi dir="ltr">{entry.target_id}</bdi>
+                    </div>
+                    <details className={styles.auditDetails}>
+                      <summary>{translateDashboard("تفاصيل التغيير")}</summary>
+                      <pre>{JSON.stringify(entry.details, null, 2)}</pre>
+                    </details>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {reviewRoom && (
+          <div className={styles.dialogBackdrop}>
+            <section
+              className={styles.conversationDialog}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="report-chat-title"
+            >
+              <header className={styles.dialogHeader}>
+                <div>
+                  <span className={styles.eyebrow}>{translateDashboard("مراجعة مرتبطة ببلاغ")}</span>
+                  <h2 id="report-chat-title">{translateDashboard("محادثة الغرفة")}</h2>
+                  <bdi dir="ltr">{reviewRoom.room_id}</bdi>
+                </div>
+                <button
+                  className={styles.quietButton}
+                  type="button"
+                  aria-label={translateDashboard("إغلاق المحادثة")}
+                  onClick={closeReviewConversation}
+                >
+                  <X size={19} />
+                </button>
+              </header>
+              <div className={styles.reportDialogContext}>
+                <strong>{translateDashboard("سبب البلاغ")}</strong>
+                <p>{reviewRoom.reason}</p>
+                <span>
+                  {translateDashboard("المُبلِّغ:")}{" "}
+                  <bdi dir="ltr">{shortId(reviewRoom.reporter_id)}</bdi>
+                </span>
+                <span>
+                  {translateDashboard("المُبلَّغ عنه:")}{" "}
+                  <bdi dir="ltr">{shortId(reviewRoom.reported_user_id)}</bdi>
+                </span>
+              </div>
+              <div className={styles.dialogMessages}>
+                {reviewLoading ? (
+                  <div className={styles.loadingCard} role="status">
+                    <LoaderCircle className={styles.spinner} size={18} />
+                    <span>{translateDashboard("جارٍ تحميل المحادثة…")}</span>
+                  </div>
+                ) : (
+                  <MessageTimeline
+                    messages={reviewMessages}
+                    firstUserId={reviewRoom.reporter_id}
+                    secondUserId={reviewRoom.reported_user_id}
+                    firstLabel={translateDashboard("المُبلِّغ")}
+                    secondLabel={translateDashboard("المُبلَّغ عنه")}
+                  />
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {warningReport && (
+          <div className={styles.dialogBackdrop}>
+            <section
+              className={styles.banDialog}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="warning-dialog-title"
+            >
+              <header className={styles.dialogHeader}>
+                <div>
+                  <span className={styles.eyebrow}>{translateDashboard("إجراء يصل مباشرة للمستخدم")}</span>
+                  <h2 id="warning-dialog-title">{translateDashboard("إرسال تحذير")}</h2>
+                </div>
+                <button
+                  className={styles.quietButton}
+                  type="button"
+                  aria-label={translateDashboard("إغلاق نافذة التحذير")}
+                  disabled={warningSaving}
+                  onClick={() => setWarningReport(null)}
+                >
+                  <X size={19} />
+                </button>
+              </header>
+              <p className={styles.banTargetDescription}>
+                {translateDashboard("سيظهر هذا التنبيه للمستخدم المرتبط بالبلاغ")}{" "}
+                <bdi dir="ltr">{shortId(warningReport.id)}</bdi>.
+              </p>
+              <form
+                className={styles.form}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void sendReportWarning();
+                }}
+              >
+                <label className={styles.field}>
+                  {translateDashboard("نص التحذير")}<textarea
+                    value={warningText}
+                    maxLength={1000}
+                    onChange={(event) => setWarningText(event.target.value)}
+                    required
+                  />
+                </label>
+                <div className={styles.dialogActions}>
+                  <button
+                    className={styles.primaryButton}
+                    type="submit"
+                    disabled={warningSaving || !warningText.trim()}
+                  >
+                    {warningSaving ? (
+                      <LoaderCircle className={styles.spinner} size={16} />
+                    ) : (
+                      <TriangleAlert size={16} />
+                    )}
+                    {translateDashboard("إرسال التحذير")}</button>
+                  <button
+                    className={styles.secondaryButton}
+                    type="button"
+                    disabled={warningSaving}
+                    onClick={() => setWarningReport(null)}
+                  >
+                    {translateDashboard("إلغاء")}</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+
+        {banTarget && (
+          <div className={styles.dialogBackdrop}>
+            <section
+              className={styles.banDialog}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ban-dialog-title"
+            >
+              <header className={styles.dialogHeader}>
+                <div>
+                  <span className={styles.eyebrow}>{translateDashboard("إجراء إشرافي مسجّل")}</span>
+                  <h2 id="ban-dialog-title">{translateDashboard("حظر عنوان IP")}</h2>
+                </div>
+                <button
+                  className={styles.quietButton}
+                  type="button"
+                  aria-label={translateDashboard("إلغاء الحظر")}
+                  disabled={banSaving}
+                  onClick={() => setBanTarget(null)}
+                >
+                  <X size={19} />
+                </button>
+              </header>
+              <p className={styles.banTargetDescription}>{banTarget.description}</p>
+              <bdi className={styles.banIp} dir="ltr">
+                {banTarget.ipAddress}
+              </bdi>
+              <form
+                className={styles.form}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitIpBan(banTarget, banReason, banDuration);
+                }}
+              >
+                <label className={styles.field}>
+                  {translateDashboard("مدة الحظر")}<select
+                    value={banDuration}
+                    onChange={(event) =>
+                      setBanDuration(event.target.value as BanDuration)
+                    }
+                  >
+                    {Object.entries(BAN_DURATION_LABELS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {translateDashboard(label)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  {translateDashboard("سبب الحظر")}<textarea
+                    value={banReason}
+                    maxLength={2000}
+                    onChange={(event) => setBanReason(event.target.value)}
+                    required
+                  />
+                </label>
+                {banTarget.roomId && (
+                  <p className={styles.banRoomNotice}>
+                    {translateDashboard("إذا كانت الغرفة نشطة، ستنتهي تلقائيًا عند تنفيذ الحظر.")}</p>
+                )}
+                <div className={styles.dialogActions}>
+                  <button
+                    className={styles.dangerButton}
+                    type="submit"
+                    disabled={banSaving || !banReason.trim()}
+                  >
+                    {banSaving ? (
+                      <LoaderCircle className={styles.spinner} size={16} />
+                    ) : (
+                      <Ban size={16} />
+                    )}
+                    {translateDashboard("تأكيد الحظر")}</button>
+                  <button
+                    className={styles.secondaryButton}
+                    type="button"
+                    disabled={banSaving}
+                    onClick={() => setBanTarget(null)}
+                  >
+                    {translateDashboard("إلغاء")}</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+
+        <nav className={styles.mobileNav} aria-label={translateDashboard("أقسام لوحة الإدارة")}>
+          {navItems.map(({ id, label, icon: Icon }) => (
+            <button
+              className={`${styles.mobileNavButton} ${
+                activeTab === id ? styles.mobileNavButtonActive : ""
+              }`}
+              key={id}
+              type="button"
+              aria-current={activeTab === id ? "page" : undefined}
+              onClick={() => selectTab(id)}
+            >
+              <Icon size={17} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      </section>
+    </main>
+  );
+}

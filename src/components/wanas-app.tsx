@@ -1,0 +1,3798 @@
+"use client";
+
+import {
+  memo,
+  useLayoutEffect,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookMarked,
+  Check,
+  ChevronDown,
+  Clock,
+  Coffee,
+  Copy,
+  Download,
+  Globe,
+  Heart,
+  Languages,
+  LoaderCircle,
+  MapPin,
+  Megaphone,
+  MessageCircle,
+  Send,
+  Smile,
+  ShieldAlert,
+  ShieldCheck,
+  Share2,
+  Shuffle,
+  Sparkles,
+  TriangleAlert,
+  UsersRound,
+  UserRound,
+  X,
+} from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import { useLocale } from "@/components/locale-provider";
+import type { ChatMessage, ChatRoom, Database } from "@/lib/database.types";
+import {
+  getOrCreateVisitorId,
+  hasCompletedOnboarding,
+  ONBOARDING_USERNAME_PATTERN,
+  readOnboardingProfile,
+  saveOnboardingProfile,
+  type OnboardingProfile,
+} from "@/lib/onboarding";
+import { useLocalPassport } from "@/lib/use-local-passport";
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import DotMatrixGlobe from "./dot-matrix-globe";
+import LocaleSwitcher from "./locale-switcher";
+import Onboarding from "./onboarding";
+import PassportPanel from "./passport-panel";
+import ProfilePanel from "./profile-panel";
+import ThemeToggle from "./theme-toggle";
+import onboardingStyles from "./onboarding.module.css";
+import styles from "./wanas-app.module.css";
+
+const LANGUAGES = [
+  { value: "ar", label: "العربية" },
+  { value: "en", label: "English" },
+  { value: "fr", label: "Français" },
+  { value: "tr", label: "Türkçe" },
+];
+const COUNTRIES = [
+  { value: "", label: "الكل — بدون تفضيل" },
+  { value: "EG", label: "مصر" },
+  { value: "SA", label: "السعودية" },
+  { value: "AE", label: "الإمارات" },
+  { value: "JO", label: "الأردن" },
+  { value: "MA", label: "المغرب" },
+  { value: "KW", label: "الكويت" },
+  { value: "QA", label: "قطر" },
+  { value: "TN", label: "تونس" },
+  { value: "LB", label: "لبنان" },
+];
+
+const COUNTRY_FLAGS: Record<
+  string,
+  { label: string; colors: [string, string, string] }
+> = {
+  EG: { label: "مصر", colors: ["#d74a43", "#f5f0e6", "#252d29"] },
+  SA: { label: "السعودية", colors: ["#173d35", "#173d35", "#173d35"] },
+  AE: { label: "الإمارات", colors: ["#d74a43", "#173d35", "#f5f0e6"] },
+  JO: { label: "الأردن", colors: ["#252d29", "#f5f0e6", "#173d35"] },
+  MA: { label: "المغرب", colors: ["#b94c43", "#b94c43", "#173d35"] },
+  KW: { label: "الكويت", colors: ["#173d35", "#f5f0e6", "#d74a43"] },
+  QA: { label: "قطر", colors: ["#81354a", "#81354a", "#f5f0e6"] },
+  TN: { label: "تونس", colors: ["#d74a43", "#d74a43", "#f5f0e6"] },
+  LB: { label: "لبنان", colors: ["#d74a43", "#f5f0e6", "#d74a43"] },
+};
+type UserWarning = Database["public"]["Tables"]["user_warnings"]["Row"];
+
+async function checkIpBeforeMatch(
+  accessToken: string,
+  locale: "ar" | "en" | "fr",
+  t: (source: string) => string,
+) {
+  const response = await fetch("/api/security/check-ip", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  });
+  const result = (await response.json()) as {
+    banned?: boolean;
+    error?: string;
+    reason?: string;
+    expiresAt?: string | null;
+  };
+
+  if (response.status === 403 && result.banned) {
+    const expiry = result.expiresAt
+      ? ` ${t("وينتهي الحظر في {date}.").replace("{date}", new Intl.DateTimeFormat(localeTag(locale), {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(new Date(result.expiresAt)))}`
+      : ` ${t("هذا الحظر دائم.")}`;
+    throw new Error(
+      `${t("تعذّرت المطابقة بسبب حظر عنوان IP. السبب: {reason}.{expiry}")
+        .replace("{reason}", t(result.reason || "غير محدد"))
+        .replace("{expiry}", expiry)}`,
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(result.error ? t(result.error) : t("تعذّر التحقق من عنوان IP."));
+  }
+  if (result.banned !== false) {
+    throw new Error(t("تعذّر التحقق من حالة عنوان IP."));
+  }
+}
+
+function CountryFlag({
+  code,
+  decorative = false,
+}: {
+  code: string | null;
+  decorative?: boolean;
+}) {
+  const { t } = useLocale();
+  if (!code) return null;
+  const flag = COUNTRY_FLAGS[code];
+  if (!flag) return null;
+
+  return (
+    <span
+      className={styles.countryFlag}
+      role={decorative ? undefined : "img"}
+      aria-label={
+        decorative ? undefined : t("علم {country}").replace("{country}", t(flag.label))
+      }
+      aria-hidden={decorative || undefined}
+      title={decorative ? undefined : t(flag.label)}
+    >
+      {code === "EG" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="6.67" fill="#d74a43" />
+          <rect y="6.67" width="30" height="6.66" fill="#f5f0e6" />
+          <rect y="13.33" width="30" height="6.67" fill="#252d29" />
+        </svg>
+      )}
+      {code === "SA" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="20" fill="#173d35" />
+          <path d="M8 12h14M10 8h10" stroke="#f5f0e6" strokeWidth="1.2" />
+        </svg>
+      )}
+      {code === "AE" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="20" fill="#f5f0e6" />
+          <rect width="30" height="6.67" fill="#00732f" />
+          <rect y="13.33" width="30" height="6.67" fill="#111" />
+          <rect width="7.5" height="20" fill="#ff0000" />
+        </svg>
+      )}
+      {code === "JO" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="6.67" fill="#252d29" />
+          <rect y="6.67" width="30" height="6.66" fill="#f5f0e6" />
+          <rect y="13.33" width="30" height="6.67" fill="#173d35" />
+          <path d="M0 0l11 10L0 20z" fill="#b94c43" />
+        </svg>
+      )}
+      {code === "MA" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="20" fill="#b94c43" />
+          <path d="M15 5l1.7 4.2H21l-3.4 2.5 1.3 4.1L15 13.2l-3.9 2.6 1.3-4.1L9 9.2h4.3z" fill="none" stroke="#173d35" strokeWidth=".8" />
+        </svg>
+      )}
+      {code === "KW" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="6.67" fill="#173d35" />
+          <rect y="6.67" width="30" height="6.66" fill="#f5f0e6" />
+          <rect y="13.33" width="30" height="6.67" fill="#d74a43" />
+          <path d="M0 0l8.5 6.67v6.66L0 20z" fill="#252d29" />
+        </svg>
+      )}
+      {code === "QA" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="20" fill="#81354a" />
+          <path d="M0 0h10l2 2-2 2 2 2-2 2 2 2-2 2 2 2-2 2 2 2H0z" fill="#f5f0e6" />
+        </svg>
+      )}
+      {code === "TN" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="20" fill="#d74a43" />
+          <circle cx="15" cy="10" r="5" fill="#f5f0e6" />
+          <circle cx="16" cy="10" r="3.2" fill="#d74a43" />
+        </svg>
+      )}
+      {code === "LB" && (
+        <svg viewBox="0 0 30 20" aria-hidden="true">
+          <rect width="30" height="5" fill="#d74a43" />
+          <rect y="5" width="30" height="10" fill="#f5f0e6" />
+          <rect y="15" width="30" height="5" fill="#d74a43" />
+          <path d="M15 6l-2.2 4 1.2.7-1.7 2.8h5.4l-1.7-2.8 1.2-.7z" fill="#173d35" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function LanguageMark({ code }: { code: string }) {
+  if (code === "ar") {
+    return (
+      <span
+        className={`${styles.languageMark} ${styles.languageMarkArabic}`}
+        aria-hidden="true"
+      >
+        ع
+      </span>
+    );
+  }
+
+  return (
+    <span className={styles.languageMark} aria-hidden="true">
+      {code === "en" && (
+        <svg viewBox="0 0 30 20">
+          <rect width="30" height="20" fill="#012169" />
+          <path
+            d="M0 0l30 20M30 0L0 20"
+            stroke="#fff"
+            strokeWidth="5"
+          />
+          <path
+            d="M0 0l30 20M30 0L0 20"
+            stroke="#c8102e"
+            strokeWidth="2"
+          />
+          <path d="M15 0v20M0 10h30" stroke="#fff" strokeWidth="7" />
+          <path d="M15 0v20M0 10h30" stroke="#c8102e" strokeWidth="3" />
+        </svg>
+      )}
+      {code === "fr" && (
+        <svg viewBox="0 0 30 20">
+          <rect width="10" height="20" fill="#002395" />
+          <rect x="10" width="10" height="20" fill="#fff" />
+          <rect x="20" width="10" height="20" fill="#ed2939" />
+        </svg>
+      )}
+      {code === "tr" && (
+        <svg viewBox="0 0 30 20">
+          <rect width="30" height="20" fill="#e30a17" />
+          <circle cx="12" cy="10" r="6" fill="#fff" />
+          <circle cx="14" cy="10" r="4.8" fill="#e30a17" />
+          <path
+            d="m20 6.4 1.05 2.45 2.65.2-2.02 1.72.64 2.58L20 11.95l-2.32 1.4.64-2.58-2.02-1.72 2.65-.2z"
+            fill="#fff"
+          />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function PreferenceMark({
+  kind,
+  value,
+}: {
+  kind: "language" | "country";
+  value: string;
+}) {
+  if (kind === "language") return <LanguageMark code={value} />;
+  if (!value) return <Globe size={16} aria-hidden="true" />;
+  return <CountryFlag code={value} decorative />;
+}
+
+function PreferenceDropdown({
+  kind,
+  id,
+  labelledBy,
+  items,
+  value,
+  onChange,
+  disabled,
+}: {
+  kind: "language" | "country";
+  id: string;
+  labelledBy: string;
+  items: readonly { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(() =>
+    Math.max(0, items.findIndex((item) => item.value === value)),
+  );
+  const [position, setPosition] = useState<CSSProperties | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const selectedIndex = Math.max(
+    0,
+    items.findIndex((item) => item.value === value),
+  );
+
+  useLayoutEffect(() => {
+    if (!open) return;
+
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+
+      const bounds = trigger.getBoundingClientRect();
+      const margin = 12;
+      const gap = 6;
+      const width = Math.min(bounds.width, window.innerWidth - margin * 2);
+      const left = Math.max(
+        margin,
+        Math.min(bounds.left, window.innerWidth - width - margin),
+      );
+      const spaceBelow = Math.max(
+        0,
+        window.innerHeight - bounds.bottom - gap - margin,
+      );
+      const spaceAbove = Math.max(0, bounds.top - gap - margin);
+      const opensAbove = spaceBelow < Math.min(240, spaceAbove);
+      const maxHeight = Math.min(320, opensAbove ? spaceAbove : spaceBelow);
+
+      setPosition({
+        position: "fixed",
+        left,
+        width,
+        maxHeight,
+        ...(opensAbove
+          ? { bottom: window.innerHeight - bounds.top + gap }
+          : { top: bounds.bottom + gap }),
+      });
+    };
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !triggerRef.current?.contains(target) &&
+        !listRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    updatePosition();
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open) optionRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open]);
+
+  const openAt = (index: number) => {
+    setActiveIndex(index);
+    setOpen(true);
+  };
+
+  const selectItem = (index: number) => {
+    const item = items[index];
+    if (!item) return;
+    onChange(item.value);
+    setActiveIndex(index);
+    setOpen(false);
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    let nextIndex = activeIndex;
+
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        nextIndex = open ? (activeIndex + 1) % items.length : selectedIndex;
+        openAt(nextIndex);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        nextIndex = open
+          ? (activeIndex - 1 + items.length) % items.length
+          : selectedIndex;
+        openAt(nextIndex);
+        break;
+      case "Home":
+        event.preventDefault();
+        openAt(0);
+        break;
+      case "End":
+        event.preventDefault();
+        openAt(items.length - 1);
+        break;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        if (open) selectItem(activeIndex);
+        else openAt(selectedIndex);
+        break;
+      case "Escape":
+        if (open) {
+          event.preventDefault();
+          setOpen(false);
+        }
+        break;
+      case "Tab":
+        setOpen(false);
+        break;
+    }
+  };
+
+  const selectedItem = items[selectedIndex];
+
+  return (
+    <div className={styles.selectWrap}>
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        className={styles.selectTrigger}
+        role="combobox"
+        aria-labelledby={labelledBy}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? `${id}-listbox` : undefined}
+        aria-activedescendant={
+          open ? `${id}-option-${activeIndex}` : undefined
+        }
+        disabled={disabled}
+        onClick={() => {
+          if (open) setOpen(false);
+          else openAt(selectedIndex);
+        }}
+        onKeyDown={handleKeyDown}
+      >
+        <span className={styles.selectValue}>
+          <PreferenceMark kind={kind} value={selectedItem?.value ?? ""} />
+          <span className={styles.selectItemLabel}>{selectedItem?.label}</span>
+        </span>
+      </button>
+      <ChevronDown
+        size={17}
+        className={`${styles.selectChevron} ${open ? styles.selectChevronOpen : ""}`}
+        aria-hidden="true"
+      />
+      {open &&
+        position &&
+        createPortal(
+          <ul
+            ref={listRef}
+            id={`${id}-listbox`}
+            role="listbox"
+            aria-labelledby={labelledBy}
+            className={styles.selectPopover}
+            style={position}
+          >
+            {items.map((item, index) => (
+              <li
+                key={item.value || "all"}
+                id={`${id}-option-${index}`}
+                ref={(element) => {
+                  optionRefs.current[index] = element;
+                }}
+                role="option"
+                aria-selected={item.value === value}
+                data-active={index === activeIndex}
+                className={styles.selectOption}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => selectItem(index)}
+              >
+                <span className={styles.selectItemContent}>
+                  <PreferenceMark kind={kind} value={item.value} />
+                  <span className={styles.selectItemLabel}>{item.label}</span>
+                </span>
+                {item.value === value && (
+                  <Check size={16} aria-hidden="true" />
+                )}
+              </li>
+            ))}
+          </ul>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+const REPORT_REASONS = [
+  "رسائل مسيئة أو تنمّر",
+  "محتوى غير لائق",
+  "إزعاج أو رسائل متكررة",
+  "انتحال أو سلوك مريب",
+  "سبب آخر",
+];
+
+const QUICK_EMOJIS = ["😊", "🙂", "😂", "✨", "🤍", "👋"];
+const NOTICE_DURATION_MS = 5000;
+const QUICK_GAMES = [
+  { label: "ده ولا ده؟", message: "نلعب ده ولا ده؟ اختار: بحر ولا جبل؟" },
+  {
+    label: "حقيقتين وكذبة",
+    message: "نلعب حقيقتين وكذبة؟ اكتب ثلاث جمل عن نفسك، اثنتان صحيحتان وواحدة غير صحيحة.",
+  },
+  {
+    label: "سؤال عشوائي",
+    message: "سؤال عشوائي: لو تقدر تسافر الآن لأي مكان، وين تختار؟",
+  },
+];
+function localeTag(locale: "ar" | "en" | "fr") {
+  return locale === "ar" ? "ar-EG" : locale;
+}
+
+function numberFormatter(locale: "ar" | "en" | "fr") {
+  return new Intl.NumberFormat(localeTag(locale));
+}
+
+const HOW_IT_WORKS = [
+  {
+    number: "01",
+    title: "ابحث عن رفيق للحديث",
+    description:
+      "اختر اللغة، وحدد البلد إن رغبت، ودع وَنَس يبحث عن شخص يناسب تفضيلاتك.",
+  },
+  {
+    number: "02",
+    title: "ابدأ بتحية أو سؤال",
+    description:
+      "قل «أهلًا»، أو اختر بداية حديث تُشبهك وعدّلها قبل أن ترسلها.",
+  },
+  {
+    number: "03",
+    title: "غادر متى شئت",
+    description:
+      "أنه المحادثة أو انتقل إلى شخص آخر بزر «التالي» في أي وقت.",
+  },
+];
+
+const CONVERSATION_STARTERS = [
+  {
+    category: "الحياة المحلية",
+    questions: [
+      "ما المكان الذي تحب زيارته في مدينتك؟",
+      "كيف تحب أن تقضي يومًا هادئًا في منطقتك؟",
+    ],
+  },
+  {
+    category: "الطعام",
+    questions: [
+      "ما الأكلة التي تذكّرك بالبيت؟",
+      "ما ألذ شيء تذوقته مؤخرًا؟",
+    ],
+  },
+  {
+    category: "الموسيقى",
+    questions: [
+      "ما أغنية تعود إليها دائمًا؟",
+      "هل تفضّل الموسيقى الهادئة أم الإيقاعية؟",
+    ],
+  },
+  {
+    category: "أفراح صغيرة",
+    questions: [
+      "ما تفصيلة بسيطة تُحسّن يومك؟",
+      "ما شيء لطيف حدث لك هذا الأسبوع؟",
+    ],
+  },
+  {
+    category: "اللغات",
+    questions: [
+      "ما كلمة بلغة أخرى تحب معناها؟",
+      "أي لغة تتمنى أن تتعلمها؟",
+    ],
+  },
+  {
+    category: "وقت الفراغ",
+    questions: [
+      "كيف تحب قضاء وقت فراغك؟",
+      "ما هواية تتمنى أن تجربها؟",
+    ],
+  },
+];
+
+const WAITING_PROMPTS = CONVERSATION_STARTERS.flatMap(
+  (group) => group.questions,
+);
+
+function getNextWaitingPromptIndex(previousIndex: number | null) {
+  const promptCount = WAITING_PROMPTS.length;
+  if (promptCount < 2) return 0;
+
+  const randomIndex = Math.floor(Math.random() * (promptCount - 1));
+  return previousIndex !== null && randomIndex >= previousIndex
+    ? randomIndex + 1
+    : randomIndex;
+}
+
+function formatWaitingDuration(totalSeconds: number, locale: "ar" | "en" | "fr") {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const formatter = numberFormatter(locale);
+  const zero = formatter.format(0);
+  return `${formatter.format(minutes)}:${formatter.format(seconds).padStart(2, zero)}`;
+}
+
+const CONVERSATION_GUIDE = [
+  {
+    label: "بداية الحديث",
+    title: "اسأل سؤالًا يفتح حكاية",
+    description:
+      "سؤال بسيط ومفتوح عن يوم لطيف أو مكان محبّب يترك للطرف الآخر مساحة يختار منها ما يشاركه.",
+    icon: Sparkles,
+  },
+  {
+    label: "إنصات واهتمام",
+    title: "ابنِ الحديث على الإجابة",
+    description:
+      "التعارف مش قائمة أسئلة. التقط تفصيلة من الرد واسأل عنها، أو شارك حكاية قصيرة من عندك.",
+    icon: Heart,
+  },
+  {
+    label: "مساحة آمنة",
+    title: "راحتك وحدودك أولًا",
+    description:
+      "لا تشارك بيانات حساسة. تقدر تنهي المحادثة أو تستخدم «إبلاغ وحظر» في أي وقت.",
+    icon: ShieldCheck,
+  },
+];
+
+const FAQ_ITEMS = [
+  {
+    question: "هل أحتاج إلى حساب؟",
+    answer:
+      "لا. تبدأ كضيف مجهول، ولا نطلب بريدًا إلكترونيًا أو رقم هاتف.",
+  },
+  {
+    question: "هل أختار البلد أو اللغة؟",
+    answer:
+      "يمكنك اختيار لغة المحادثة، والعربية هي الافتراضية. البلد اختياري؛ اتركه على «الكل» إن لم تكن لديك تفضيلات.",
+  },
+  {
+    question: "لماذا ما زلت أنتظر؟",
+    answer:
+      "تبحث المطابقة عن شخص يناسب اللغة وتفضيل البلد. قد يطول الانتظار إذا لم يتوفر شخص مناسب؛ لا نعرض أعدادًا غير مؤكدة. يمكنك إلغاء البحث ثم تعديل تفضيلاتك.",
+  },
+  {
+    question: "ماذا يحدث عند مغادرة الطرف الآخر؟",
+    answer:
+      "ستظهر لك حالة انتهاء المحادثة، ويمكنك بدء بحث جديد من زر «ابدأ محادثة جديدة».",
+  },
+  {
+    question: "كيف أختار أول رسالة؟",
+    answer:
+      "اختر سؤالًا من قسم «بدايات الحديث». سيظهر في حقل الكتابة عند فتح المحادثة، ويمكنك تعديله قبل الإرسال.",
+  },
+  {
+    question: "هل يمكن استعادة محادثة قديمة؟",
+    answer:
+      "لا يمكن إعادة فتح محادثة انتهت. إذا كانت المحادثة ما تزال نشطة، تحاول وَنَس استعادة الجلسة الحالية عند إعادة فتح الصفحة.",
+  },
+];
+
+type AppView = "lobby" | "searching" | "matched" | "chat" | "ended";
+type RealtimeStatus = "connecting" | "connected" | "disconnected";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readChatMessage(value: unknown): ChatMessage | null {
+  if (!isRecord(value)) return null;
+
+  const { id, room_id, sender_id, body, created_at } = value;
+  if (
+    typeof id !== "string" ||
+    typeof room_id !== "string" ||
+    typeof sender_id !== "string" ||
+    typeof body !== "string" ||
+    typeof created_at !== "string"
+  ) {
+    return null;
+  }
+
+  return { id, room_id, sender_id, body, created_at };
+}
+
+function mergeMessages(
+  current: ChatMessage[],
+  incoming: ChatMessage[],
+): ChatMessage[] {
+  const messagesById = new Map(current.map((message) => [message.id, message]));
+  for (const message of incoming) messagesById.set(message.id, message);
+
+  return [...messagesById.values()].sort(
+    (first, second) =>
+      new Date(first.created_at).getTime() -
+      new Date(second.created_at).getTime(),
+  );
+}
+
+function getErrorMessage(
+  error: unknown,
+  t: (source: string) => string,
+): string {
+  if (error instanceof Error) return error.message;
+  if (isRecord(error) && typeof error.message === "string") {
+    return error.message;
+  }
+  return t("حدث خطأ غير معروف.");
+}
+
+function formatMessageTime(value: string, locale: "ar" | "en" | "fr"): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString(localeTag(locale), {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatMessageCount(
+  count: number,
+  locale: "ar" | "en" | "fr",
+  t: (source: string) => string,
+): string {
+  const formattedCount = numberFormatter(locale).format(count);
+  if (count === 0) return t("لا رسائل");
+  if (locale === "ar") {
+    const plural = new Intl.PluralRules("ar-EG").select(count);
+    const unit =
+      plural === "two"
+        ? "رسالتان"
+        : plural === "few"
+          ? "رسائل"
+          : "رسالة";
+    return `${formattedCount} ${unit}`;
+  }
+  const unit = count === 1 ? t("رسالة") : t("رسائل");
+  return `${formattedCount} ${unit}`;
+}
+
+function formatApproximateDuration(
+  room: ChatRoom | null,
+  locale: "ar" | "en" | "fr",
+  t: (source: string) => string,
+): string | null {
+  if (!room?.ended_at) return null;
+
+  const startedAt = Date.parse(room.created_at);
+  const endedAt = Date.parse(room.ended_at);
+  if (
+    !Number.isFinite(startedAt) ||
+    !Number.isFinite(endedAt) ||
+    endedAt < startedAt
+  ) {
+    return null;
+  }
+
+  const totalMinutes = Math.floor((endedAt - startedAt) / 60_000);
+  const formatNumber = (value: number) => numberFormatter(locale).format(value);
+
+  if (totalMinutes === 0) return t("أقل من دقيقة");
+  if (totalMinutes < 60) {
+    return t("نحو {count} دقيقة").replace("{count}", formatNumber(totalMinutes));
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0
+    ? t("نحو {count} ساعة").replace("{count}", formatNumber(hours))
+    : t("نحو {hours} ساعة و{minutes} دقيقة")
+        .replace("{hours}", formatNumber(hours))
+        .replace("{minutes}", formatNumber(minutes));
+}
+
+function getEndedSummaryText(
+  messageCount: number,
+  duration: string | null,
+  locale: "ar" | "en" | "fr",
+  t: (source: string) => string,
+): string {
+  const durationText = duration
+    ? `${t("المدة التقريبية")}: ${duration}.`
+    : t("المدة غير متاحة.");
+
+  return `${t("ملخص لقاء من وَنَس")}\n${t("عدد الرسائل")}: ${formatMessageCount(messageCount, locale, t)}.\n${durationText}`;
+}
+
+const ChatMessageRow = memo(function ChatMessageRow({
+  message,
+  mine,
+  locale,
+  t,
+}: {
+  message: ChatMessage;
+  mine: boolean;
+  locale: "ar" | "en" | "fr";
+  t: (source: string) => string;
+}) {
+  const [reaction, setReaction] = useState<string | null>(null);
+  const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
+
+  return (
+    <div
+      className={`${styles.messageRow} ${
+        mine ? styles.myMessageRow : styles.partnerMessageRow
+      }`}
+    >
+      {!mine && (
+        <span className={styles.messageAvatar}>
+          <Heart size={14} />
+        </span>
+      )}
+      <div
+        className={`${styles.messageBubble} ${
+          mine ? styles.myMessageBubble : styles.partnerMessageBubble
+        }`}
+      >
+        <p>{message.body}</p>
+        <time dateTime={message.created_at}>{formatMessageTime(message.created_at, locale)}</time>
+      </div>
+      <div className={styles.messageReactionControl}>
+        <button
+          type="button"
+          className={styles.messageReactionButton}
+          aria-label={t(reaction ? "تغيير التفاعل" : "إضافة تفاعل")}
+          aria-expanded={reactionPickerOpen}
+          onClick={() => setReactionPickerOpen((open) => !open)}
+        >
+          <Smile size={15} aria-hidden="true" />
+        </button>
+        {reactionPickerOpen && (
+          <div
+            className={styles.messageReactionPicker}
+            role="group"
+            aria-label={t("اختر تفاعلًا محليًا")}
+          >
+            {QUICK_EMOJIS.slice(0, 5).map((emoji) => (
+              <button
+                type="button"
+                key={emoji}
+                aria-label={t("التفاعل بـ {emoji}").replace("{emoji}", emoji)}
+                aria-pressed={reaction === emoji}
+                onClick={() => {
+                  setReaction((current) => (current === emoji ? null : emoji));
+                  setReactionPickerOpen(false);
+                }}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        )}
+        {reaction && (
+          <span className={styles.messageReaction} aria-label={t("تفاعلك {reaction}").replace("{reaction}", reaction)}>
+            {reaction}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+});
+
+const ChatMessageList = memo(function ChatMessageList({
+  messages,
+  userId,
+  locale,
+  t,
+}: {
+  messages: ChatMessage[];
+  userId: string | null;
+  locale: "ar" | "en" | "fr";
+  t: (source: string) => string;
+}) {
+  return (
+    <div className={styles.messageList}>
+      {messages.map((message) => (
+        <ChatMessageRow
+          key={message.id}
+          message={message}
+          mine={message.sender_id === userId}
+          locale={locale}
+          t={t}
+        />
+      ))}
+    </div>
+  );
+});
+
+function WanasExperience({
+  onboardingProfile,
+  onUpdateProfile,
+  onRestartOnboarding,
+}: {
+  onboardingProfile: OnboardingProfile | null;
+  onUpdateProfile: (profile: OnboardingProfile) => boolean;
+  onRestartOnboarding: () => void;
+}) {
+  const { locale, t, path } = useLocale();
+  const languageOptions = LANGUAGES.map((item) => ({
+    ...item,
+    label: t(item.label),
+  }));
+  const countryOptions = COUNTRIES.map((item) => ({
+    ...item,
+    label: t(item.label),
+  }));
+  const formatOnlineCount = () => numberFormatter(locale).format(onlineCount);
+  const configured = isSupabaseConfigured();
+  const [view, setView] = useState<AppView>("lobby");
+  const [booting, setBooting] = useState(configured);
+  const [starting, setStarting] = useState(false);
+  const [cancellingSearch, setCancellingSearch] = useState(false);
+  const [searchStartedAt, setSearchStartedAt] = useState<number | null>(null);
+  const [searchClock, setSearchClock] = useState(0);
+  const [waitingPromptIndex, setWaitingPromptIndex] = useState<number | null>(
+    null,
+  );
+  const [matchStatus, setMatchStatus] = useState<"connecting" | "searching">(
+    "connecting",
+  );
+  const [endingChat, setEndingChat] = useState(false);
+  const [roomAction, setRoomAction] = useState<"next" | "report" | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [room, setRoom] = useState<ChatRoom | null>(null);
+  const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [language, setLanguage] = useState("ar");
+  const [country, setCountry] = useState("");
+  const [selectedOpeningPrompt, setSelectedOpeningPrompt] = useState("");
+  const [chatPromptsOpen, setChatPromptsOpen] = useState(true);
+  const [chatPromptIndexes, setChatPromptIndexes] = useState([0, 1, 2]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const [partnerOnline, setPartnerOnline] = useState(false);
+  const [partnerCountry, setPartnerCountry] = useState<string | null>(null);
+  const [partnerDisplayName, setPartnerDisplayName] = useState<string | null>(
+    null,
+  );
+  const [partnerUsername, setPartnerUsername] = useState<string | null>(null);
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [onlineMenuOpen, setOnlineMenuOpen] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] =
+    useState<RealtimeStatus>("connecting");
+  const [endedMessageCount, setEndedMessageCount] = useState<number | null>(
+    null,
+  );
+  const [endedSummaryLoading, setEndedSummaryLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [announcementText, setAnnouncementText] = useState("");
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [userWarnings, setUserWarnings] = useState<UserWarning[]>([]);
+  const [acknowledgingWarningId, setAcknowledgingWarningId] = useState<
+    string | null
+  >(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("");
+  const [reporting, setReporting] = useState(false);
+  const [passportOpen, setPassportOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [backToTopAnimating, setBackToTopAnimating] = useState(false);
+  const passportTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const profileTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const {
+    data: passportData,
+    loaded: passportLoaded,
+    storageError: passportStorageError,
+    recordMessage: recordPassportMessage,
+    reset: resetPassport,
+  } = useLocalPassport();
+
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  const onlineChannelRef = useRef<RealtimeChannel | null>(null);
+  const matchPreviewTimeoutRef = useRef<number | null>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const partnerTypingTimeoutRef =
+    useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ownTypingRef = useRef(false);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const searchRequestRef = useRef<Promise<void> | null>(null);
+  const openingPromptRef = useRef("");
+  const waitingPromptIndexRef = useRef<number | null>(null);
+  const passportFocusFrameRef = useRef<number | null>(null);
+  const sectionJumpFrameRef = useRef<number | null>(null);
+  const sectionJumpTimeoutRef = useRef<number | null>(null);
+  const sectionJumpTargetRef = useRef<HTMLElement | null>(null);
+  const backToTopTimeoutRef = useRef<number | null>(null);
+
+  const beginSearchExperience = () => {
+    const startedAt = Date.now();
+    const promptIndex = getNextWaitingPromptIndex(
+      waitingPromptIndexRef.current,
+    );
+    waitingPromptIndexRef.current = promptIndex;
+    setSearchStartedAt(startedAt);
+    setSearchClock(startedAt);
+    setWaitingPromptIndex(promptIndex);
+  };
+
+  useEffect(() => {
+    if (view !== "searching" || searchStartedAt === null) return;
+
+    const clockTimer = window.setInterval(() => {
+      setSearchClock(Date.now());
+    }, 1000);
+    const promptTimer = window.setInterval(() => {
+      const promptIndex = getNextWaitingPromptIndex(
+        waitingPromptIndexRef.current,
+      );
+      waitingPromptIndexRef.current = promptIndex;
+      setWaitingPromptIndex(promptIndex);
+    }, 9000);
+
+    return () => {
+      window.clearInterval(clockTimer);
+      window.clearInterval(promptTimer);
+    };
+  }, [searchStartedAt, view]);
+
+  useEffect(
+    () => () => {
+      if (passportFocusFrameRef.current !== null) {
+        window.cancelAnimationFrame(passportFocusFrameRef.current);
+      }
+      if (sectionJumpFrameRef.current !== null) {
+        window.cancelAnimationFrame(sectionJumpFrameRef.current);
+      }
+      if (sectionJumpTimeoutRef.current !== null) {
+        window.clearTimeout(sectionJumpTimeoutRef.current);
+      }
+      if (backToTopTimeoutRef.current !== null) {
+        window.clearTimeout(backToTopTimeoutRef.current);
+      }
+      sectionJumpTargetRef.current?.classList.remove(styles.sectionJumpTarget);
+    },
+    [],
+  );
+
+  const sendTyping = useCallback(
+    (typing: boolean) => {
+      const channel = channelRef.current;
+      if (!channel || realtimeStatus !== "connected" || !userId) {
+        if (!typing) ownTypingRef.current = false;
+        return;
+      }
+
+      if (!typing) {
+        const wasTyping = ownTypingRef.current;
+        ownTypingRef.current = false;
+        if (!wasTyping) return;
+      } else {
+        ownTypingRef.current = true;
+      }
+
+      void channel
+        .send({
+          type: "broadcast",
+          event: "typing",
+          payload: { user_id: userId, is_typing: typing },
+        })
+        .then((result) => {
+          if (result !== "ok") console.error("Typing broadcast failed", result);
+        })
+        .catch((broadcastError: unknown) => {
+          console.error("Typing broadcast failed", broadcastError);
+        });
+    },
+    [realtimeStatus, userId],
+  );
+
+  const stopTyping = useCallback(() => {
+    if (typingTimeoutRef.current !== null) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    if (typingThrottleRef.current !== null) {
+      clearTimeout(typingThrottleRef.current);
+      typingThrottleRef.current = null;
+    }
+    sendTyping(false);
+  }, [sendTyping]);
+
+  const closePassport = useCallback(() => {
+    setPassportOpen(false);
+    if (passportFocusFrameRef.current !== null) {
+      window.cancelAnimationFrame(passportFocusFrameRef.current);
+    }
+    passportFocusFrameRef.current = window.requestAnimationFrame(() => {
+      passportFocusFrameRef.current = null;
+      passportTriggerRef.current?.focus();
+    });
+  }, [setPassportOpen]);
+
+  const closeProfile = useCallback(() => {
+    setProfileOpen(false);
+    window.requestAnimationFrame(() => profileTriggerRef.current?.focus());
+  }, []);
+
+  const navigateToSection = useCallback((sectionId: string) => {
+    const target = document.getElementById(sectionId);
+    if (!target) return;
+
+    sectionJumpTargetRef.current?.classList.remove(styles.sectionJumpTarget);
+    if (sectionJumpFrameRef.current !== null) {
+      window.cancelAnimationFrame(sectionJumpFrameRef.current);
+      sectionJumpFrameRef.current = null;
+    }
+    if (sectionJumpTimeoutRef.current !== null) {
+      window.clearTimeout(sectionJumpTimeoutRef.current);
+      sectionJumpTimeoutRef.current = null;
+    }
+
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    target.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
+    sectionJumpTargetRef.current = target;
+    sectionJumpFrameRef.current = window.requestAnimationFrame(() => {
+      sectionJumpFrameRef.current = null;
+      target.classList.add(styles.sectionJumpTarget);
+      sectionJumpTimeoutRef.current = window.setTimeout(() => {
+        target.classList.remove(styles.sectionJumpTarget);
+        sectionJumpTimeoutRef.current = null;
+        if (sectionJumpTargetRef.current === target) {
+          sectionJumpTargetRef.current = null;
+        }
+      }, 950);
+    });
+  }, []);
+
+  const scrollBackToTop = useCallback(() => {
+    if (backToTopTimeoutRef.current !== null) {
+      window.clearTimeout(backToTopTimeoutRef.current);
+    }
+    setBackToTopAnimating(true);
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    window.scrollTo({
+      top: 0,
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
+    backToTopTimeoutRef.current = window.setTimeout(() => {
+      backToTopTimeoutRef.current = null;
+      setBackToTopAnimating(false);
+    }, 900);
+  }, []);
+
+  const openRoom = useCallback(
+    async (
+      roomId: string,
+      currentUserId: string,
+      canCommit: () => boolean = () => true,
+      showMatchPreview = false,
+    ) => {
+      const { data, error } = await getSupabaseClient()
+        .from("chat_rooms")
+        .select("*")
+        .eq("id", roomId)
+        .single();
+
+      if (error) throw error;
+      if (!canCommit()) return;
+
+      const otherUserId =
+        data.user_one_id === currentUserId
+          ? data.user_two_id
+          : data.user_one_id;
+      const onlinePresence =
+        onlineChannelRef.current?.presenceState<{
+          user_id: string;
+          country?: string | null;
+        }>();
+      const partnerPresence = onlinePresence
+        ? Object.values(onlinePresence)
+            .flat()
+            .find((presence) => presence.user_id === otherUserId)
+        : undefined;
+      const selectedPartnerCountry =
+        typeof partnerPresence?.country === "string" &&
+        Object.prototype.hasOwnProperty.call(
+          COUNTRY_FLAGS,
+          partnerPresence.country,
+        )
+          ? partnerPresence.country
+          : null;
+
+      setRoom(data);
+      setPartnerId(otherUserId);
+      setMessages([]);
+      setDraft(t(openingPromptRef.current));
+      setEmojiPickerOpen(false);
+      setPartnerOnline(false);
+      setPartnerCountry(selectedPartnerCountry);
+      setPartnerTyping(false);
+      setRealtimeStatus("connecting");
+      setEndedMessageCount(null);
+      setEndedSummaryLoading(data.status === "ended");
+
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (showMatchPreview && data.status === "active" && !reducedMotion) {
+        setView("matched");
+        await new Promise<void>((resolve) => {
+          matchPreviewTimeoutRef.current = window.setTimeout(() => {
+            matchPreviewTimeoutRef.current = null;
+            resolve();
+          }, 1650);
+        });
+        setView("chat");
+        return;
+      }
+
+      setView(data.status === "active" ? "chat" : "ended");
+    },
+    [t],
+  );
+
+  useEffect(
+    () => () => {
+      if (matchPreviewTimeoutRef.current !== null) {
+        window.clearTimeout(matchPreviewTimeoutRef.current);
+        matchPreviewTimeoutRef.current = null;
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!configured) return;
+
+    let cancelled = false;
+
+    async function restoreSession() {
+      try {
+        const client = getSupabaseClient();
+        const {
+          data: { session },
+          error: sessionError,
+        } = await client.auth.getSession();
+
+        if (sessionError) throw sessionError;
+        if (!session || cancelled) return;
+
+        const currentUserId = session.user.id;
+        setUserId(currentUserId);
+
+        const { data: activeRoom, error: roomError } = await client
+          .from("chat_rooms")
+          .select("*")
+          .eq("status", "active")
+          .or(
+            `user_one_id.eq.${currentUserId},user_two_id.eq.${currentUserId}`,
+          )
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (roomError) throw roomError;
+        if (activeRoom && !cancelled) {
+          await openRoom(activeRoom.id, currentUserId, () => !cancelled);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        console.error("Could not restore the Supabase session", error);
+        setErrorMessage(
+          t("تعذّر استعادة الجلسة السابقة. {detail}").replace("{detail}", t(getErrorMessage(error, t))),
+        );
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
+    }
+
+    void restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [configured, openRoom, t]);
+
+  useEffect(() => {
+    if (!configured) return;
+
+    let cancelled = false;
+    const client = getSupabaseClient();
+
+    async function loadRuntimeStatus() {
+      const { data, error } = await client.rpc("get_public_runtime_status");
+      if (error) {
+        console.error("Could not load public runtime status", error);
+        const fallback = await client.rpc("get_public_announcement");
+        if (fallback.error) {
+          console.error("Could not load the public announcement", fallback.error);
+          return;
+        }
+        if (!cancelled) {
+          setAnnouncementText(fallback.data?.trim() ?? "");
+          setMaintenanceMode(false);
+        }
+      } else {
+        const status = data[0];
+        if (!cancelled && status) {
+          setAnnouncementText(status.announcement_text?.trim() ?? "");
+          setMaintenanceMode(status.maintenance_mode);
+        }
+      }
+    }
+
+    const refreshVisibleStatus = () => {
+      if (document.visibilityState === "visible") {
+        void loadRuntimeStatus().catch((error: unknown) => {
+          console.error("Could not refresh public runtime status", error);
+        });
+      }
+    };
+    void loadRuntimeStatus().catch((error: unknown) => {
+      console.error("Could not load public runtime status", error);
+    });
+    const timer = window.setInterval(refreshVisibleStatus, 30_000);
+    document.addEventListener("visibilitychange", refreshVisibleStatus);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisibleStatus);
+    };
+  }, [configured]);
+
+  useEffect(() => {
+    if (!configured || !userId) return;
+
+    let active = true;
+    const client = getSupabaseClient();
+    const loadWarnings = async () => {
+      const { data, error } = await client
+        .from("user_warnings")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (error) {
+        console.error("Could not load user warnings", error);
+        return;
+      }
+      if (active) setUserWarnings(data);
+    };
+
+    void loadWarnings().catch((error: unknown) => {
+      console.error("Could not load user warnings", error);
+    });
+
+    const channel = client
+      .channel(`wanas:user-warnings:${userId}`, { config: { private: true } })
+      .on(
+        "broadcast",
+        { event: "warning_changed" },
+        () => {
+          void loadWarnings().catch((error: unknown) => {
+            console.error("Could not refresh user warnings", error);
+          });
+        },
+      )
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("Realtime warning notifications are unavailable.");
+        }
+      });
+
+    return () => {
+      active = false;
+      void client.removeChannel(channel);
+    };
+  }, [configured, userId]);
+
+  useEffect(() => {
+    if (!configured || !userId) return;
+
+    const client = getSupabaseClient();
+    const onlineChannel = client.channel("wanas:presence", {
+      config: {
+        private: true,
+        presence: { key: userId },
+      },
+    });
+
+    onlineChannelRef.current = onlineChannel;
+
+    const updateOnlineCount = () => {
+      const state = onlineChannel.presenceState<{ user_id: string }>();
+      const uniqueUserIds = new Set(
+        Object.values(state)
+          .flat()
+          .map((presence) => presence.user_id)
+          .filter((id): id is string => typeof id === "string"),
+      );
+      setOnlineCount(uniqueUserIds.size);
+    };
+
+    onlineChannel
+      .on("presence", { event: "sync" }, updateOnlineCount)
+      .on("presence", { event: "join" }, updateOnlineCount)
+      .on("presence", { event: "leave" }, updateOnlineCount)
+      .subscribe((status) => {
+        if (status !== "SUBSCRIBED") return;
+        void onlineChannel
+          .track({ user_id: userId, country: country || null })
+          .catch((trackError: unknown) => {
+            console.error("Could not publish global online presence", trackError);
+          });
+      });
+
+    return () => {
+      if (onlineChannelRef.current === onlineChannel) {
+        onlineChannelRef.current = null;
+      }
+      setOnlineCount(0);
+      setOnlineMenuOpen(false);
+      void client.removeChannel(onlineChannel);
+    };
+  }, [configured, country, userId]);
+
+  useEffect(() => {
+    if (view !== "searching" || userId === null) return;
+    const currentUserId = userId;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function checkForMatch() {
+      try {
+        const { data, error } = await getSupabaseClient().rpc(
+          "match_stranger",
+          {
+            p_language: language,
+            p_country: country || null,
+          },
+        );
+
+        if (error) throw error;
+
+        if (cancelled) {
+          const result = data[0];
+          const client = getSupabaseClient();
+          const { error: queueError } = await client
+            .from("waiting_queue")
+            .delete()
+            .eq("user_id", currentUserId);
+
+          if (queueError) {
+            console.error(
+              "Could not clear the cancelled queue entry",
+              queueError,
+            );
+          }
+          if (result?.room_id) {
+            const { error: endError } = await client.rpc("end_chat_room", {
+              p_room_id: result.room_id,
+            });
+            if (endError) {
+              console.error(
+                "Could not close a match after cancellation",
+                endError,
+              );
+            }
+          }
+          return;
+        }
+
+        const match = data[0];
+        if (match?.room_id) {
+          await openRoom(
+            match.room_id,
+            currentUserId,
+            () => !cancelled,
+            true,
+          );
+          return;
+        }
+
+        setMatchStatus("searching");
+        timer = setTimeout(() => {
+          if (cancelled) return;
+          runMatchCheck();
+        }, 2500);
+      } catch (error) {
+        if (cancelled) return;
+        console.error("Stranger matching failed", error);
+        const detail = getErrorMessage(error, t);
+        setErrorMessage(
+          detail.includes("RATE_LIMIT_MATCH")
+            ? t("انتظر قليلًا قبل بدء بحث جديد.")
+            : detail.includes("maintenance") ||
+                detail.includes("المطابقة متوقفة مؤقتًا بسبب الصيانة")
+              ? t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة.")
+              : t("تعذّر البحث عن شريك. تأكد من تطبيق schema.sql وإعداد Supabase. {detail}").replace("{detail}", t(detail)),
+        );
+        setView("lobby");
+      }
+    }
+
+    function runMatchCheck() {
+      const request = checkForMatch();
+      searchRequestRef.current = request;
+      void request.finally(() => {
+        if (searchRequestRef.current === request) {
+          searchRequestRef.current = null;
+        }
+      });
+    }
+
+    runMatchCheck();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [country, language, openRoom, t, userId, view]);
+
+  useEffect(() => {
+    if (view !== "chat" || room === null || !partnerId || !userId) return;
+    const activeRoom = room;
+
+    let cancelled = false;
+    const client = getSupabaseClient();
+    const channel = client.channel(`room:${activeRoom.id}`, {
+      config: {
+        private: true,
+        presence: { key: userId },
+      },
+    });
+
+    ownTypingRef.current = false;
+    if (typingThrottleRef.current !== null) {
+      clearTimeout(typingThrottleRef.current);
+      typingThrottleRef.current = null;
+    }
+    channelRef.current = channel;
+
+    const clearPartnerTyping = () => {
+      setPartnerTyping(false);
+      if (partnerTypingTimeoutRef.current !== null) {
+        clearTimeout(partnerTypingTimeoutRef.current);
+        partnerTypingTimeoutRef.current = null;
+      }
+    };
+
+    channel
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "messages",
+          filter: `room_id=eq.${activeRoom.id}`,
+        },
+        (payload) => {
+          const message = readChatMessage(payload.new);
+          if (message) {
+            if (message.sender_id === partnerId) clearPartnerTyping();
+            setMessages((current) => mergeMessages(current, [message]));
+            recordPassportMessage(message.room_id, message.created_at);
+          }
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "chat_rooms",
+          filter: `id=eq.${activeRoom.id}`,
+        },
+        (payload) => {
+          if (!isRecord(payload.new) || payload.new.status !== "ended") return;
+
+          const endedAt =
+            typeof payload.new.ended_at === "string"
+              ? payload.new.ended_at
+              : null;
+          setRoom((current) =>
+            current
+              ? { ...current, status: "ended", ended_at: endedAt }
+              : current,
+          );
+          setEndedMessageCount(null);
+          setEndedSummaryLoading(true);
+          setErrorMessage(null);
+          clearPartnerTyping();
+          setPartnerDisplayName(null);
+          setPartnerUsername(null);
+          setView("ended");
+        },
+      )
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        if (!isRecord(payload) || payload.user_id !== partnerId) return;
+
+        const typing = payload.is_typing === true;
+        if (!typing) {
+          clearPartnerTyping();
+          return;
+        }
+
+        setPartnerTyping(true);
+        if (partnerTypingTimeoutRef.current !== null) {
+          clearTimeout(partnerTypingTimeoutRef.current);
+        }
+        partnerTypingTimeoutRef.current = setTimeout(() => {
+          partnerTypingTimeoutRef.current = null;
+          setPartnerTyping(false);
+        }, 2200);
+      })
+      .on("presence", { event: "sync" }, () => {
+        const state = channel.presenceState<{
+          user_id: string;
+          country?: string | null;
+          display_name?: string | null;
+          username?: string | null;
+        }>();
+        const presentUsers = Object.values(state).flat();
+        const isPartnerOnline = presentUsers.some(
+          (presence) => presence.user_id === partnerId,
+        );
+        setPartnerOnline(isPartnerOnline);
+        const partnerPresence = presentUsers.find(
+          (presence) => presence.user_id === partnerId,
+        );
+        setPartnerCountry(
+          partnerPresence && typeof partnerPresence.country === "string"
+            ? partnerPresence.country
+            : null,
+        );
+        setPartnerDisplayName(
+          partnerPresence &&
+            typeof partnerPresence.display_name === "string" &&
+            partnerPresence.display_name.length <= 40
+            ? partnerPresence.display_name
+            : null,
+        );
+        setPartnerUsername(
+          partnerPresence &&
+            typeof partnerPresence.username === "string" &&
+          ONBOARDING_USERNAME_PATTERN.test(partnerPresence.username)
+            ? partnerPresence.username
+            : null,
+        );
+        if (!isPartnerOnline) clearPartnerTyping();
+      })
+      .subscribe((status, subscribeError) => {
+        if (cancelled) return;
+
+        if (status === "SUBSCRIBED") {
+          setRealtimeStatus("connected");
+          // Optional identity is sent only to the current room, never global presence.
+          const visibleIdentity =
+            onboardingProfile?.showName &&
+            onboardingProfile.displayName &&
+            onboardingProfile.username
+              ? {
+                  display_name: onboardingProfile.displayName,
+                  username: onboardingProfile.username,
+                }
+              : {};
+          void channel
+            .track({
+              user_id: userId,
+              country: country || null,
+              ...visibleIdentity,
+            })
+            .then((result) => {
+              if (result !== "ok") {
+                console.error("Could not publish chat presence", result);
+              }
+            })
+            .catch((trackError: unknown) => {
+              console.error("Could not publish chat presence", trackError);
+            });
+          return;
+        }
+
+        if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          status === "CLOSED"
+        ) {
+          setRealtimeStatus("disconnected");
+          clearPartnerTyping();
+          if (subscribeError) {
+            console.error("Supabase Realtime channel failed", subscribeError);
+            setErrorMessage(
+              t("انقطع الاتصال اللحظي. تحقق من سياسات Realtime في Supabase."),
+            );
+          }
+        }
+      });
+
+    async function loadMessages() {
+      const { data, error } = await client
+        .from("messages")
+        .select("*")
+        .eq("room_id", activeRoom.id)
+        .order("created_at", { ascending: true });
+
+      if (cancelled) return;
+      if (error) {
+        console.error("Could not load chat messages", error);
+        setErrorMessage(t("تعذّر تحميل الرسائل. {detail}").replace("{detail}", t(getErrorMessage(error, t))));
+        return;
+      }
+
+      for (const message of data) {
+        recordPassportMessage(message.room_id, message.created_at);
+      }
+      setMessages((current) => mergeMessages(current, data));
+    }
+
+    void loadMessages();
+
+    return () => {
+      cancelled = true;
+      if (typingTimeoutRef.current !== null) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+      if (ownTypingRef.current) {
+        ownTypingRef.current = false;
+        void channel
+          .send({
+            type: "broadcast",
+            event: "typing",
+            payload: { user_id: userId, is_typing: false },
+          })
+          .then((result) => {
+            if (result !== "ok") {
+              console.error("Could not clear chat typing status", result);
+            }
+          })
+          .catch((broadcastError: unknown) => {
+            console.error("Could not clear chat typing status", broadcastError);
+          });
+      }
+      if (typingThrottleRef.current !== null) {
+        clearTimeout(typingThrottleRef.current);
+        typingThrottleRef.current = null;
+      }
+      if (partnerTypingTimeoutRef.current !== null) {
+        clearTimeout(partnerTypingTimeoutRef.current);
+        partnerTypingTimeoutRef.current = null;
+      }
+      setPartnerTyping(false);
+      if (channelRef.current === channel) channelRef.current = null;
+      void client.removeChannel(channel);
+    };
+  }, [
+    country,
+    onboardingProfile,
+    partnerId,
+    recordPassportMessage,
+    room,
+    t,
+    userId,
+    view,
+  ]);
+
+  useEffect(() => {
+    if (view !== "ended" || !room) return;
+
+    const activeRoom = room;
+    let cancelled = false;
+
+    async function loadEndedMessages() {
+      const { data, error } = await getSupabaseClient()
+        .from("messages")
+        .select("*")
+        .eq("room_id", activeRoom.id)
+        .order("created_at", { ascending: true });
+
+      if (cancelled) return;
+      if (error) {
+        console.error("Could not load the ended chat summary", error);
+        setErrorMessage(
+          t("تعذّر تحميل ملخص المحادثة. {detail}").replace("{detail}", t(getErrorMessage(error, t))),
+        );
+        setEndedSummaryLoading(false);
+        return;
+      }
+
+      for (const message of data) {
+        recordPassportMessage(message.room_id, message.created_at);
+      }
+      setMessages((current) => mergeMessages(current, data));
+      setEndedMessageCount(data.length);
+      setEndedSummaryLoading(false);
+    }
+
+    void loadEndedMessages();
+    return () => {
+      cancelled = true;
+    };
+  }, [recordPassportMessage, room, t, view]);
+
+  useEffect(() => {
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    messagesEndRef.current?.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "end",
+    });
+  }, [messages, partnerTyping]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(
+      () => setNotice(null),
+      NOTICE_DURATION_MS,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+
+  useLayoutEffect(() => {
+    const textarea = composerRef.current;
+    if (!textarea || view !== "chat") return;
+
+    if (!draft) {
+      textarea.style.height = "";
+      textarea.style.overflowY = "";
+      return;
+    }
+
+    textarea.style.height = "auto";
+    const height = Math.min(textarea.scrollHeight, 140);
+    textarea.style.height = `${height}px`;
+    textarea.style.overflowY =
+      textarea.scrollHeight > 140 ? "auto" : "hidden";
+  }, [draft, view]);
+
+  useEffect(() => {
+    if (!reportOpen) return;
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !reporting) setReportOpen(false);
+    }
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [reportOpen, reporting]);
+
+  useEffect(() => {
+    if (!onlineMenuOpen) return;
+
+    function closeOnlineMenu(event: KeyboardEvent) {
+      if (event.key === "Escape") setOnlineMenuOpen(false);
+    }
+
+    window.addEventListener("keydown", closeOnlineMenu);
+    return () => window.removeEventListener("keydown", closeOnlineMenu);
+  }, [onlineMenuOpen]);
+
+  const startSearch = async () => {
+    if (!configured || starting || booting || cancellingSearch) return;
+    if (maintenanceMode) {
+      setErrorMessage(t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة."));
+      return;
+    }
+
+    setStarting(true);
+    setErrorMessage(null);
+    setNotice(null);
+    let creatingGuestSession = false;
+
+    try {
+      const client = getSupabaseClient();
+      const {
+        data: { session },
+        error: sessionError,
+      } = await client.auth.getSession();
+      if (sessionError) throw sessionError;
+
+      let currentUserId = session?.user.id;
+      let accessToken = session?.access_token;
+      if (!currentUserId) {
+        creatingGuestSession = true;
+        const { data, error } = await client.auth.signInAnonymously();
+        if (error) throw error;
+        currentUserId = data.user?.id;
+        accessToken = data.session?.access_token;
+        creatingGuestSession = false;
+      }
+
+      if (!currentUserId || !accessToken) {
+        throw new Error(t("تعذّر إنشاء جلسة ضيف في Supabase Auth."));
+      }
+
+      await checkIpBeforeMatch(accessToken, locale, t);
+
+      setUserId(currentUserId);
+      setRoom(null);
+      setPartnerId(null);
+      setMessages([]);
+      setDraft("");
+      setEmojiPickerOpen(false);
+      setPartnerOnline(false);
+      setPartnerCountry(null);
+      setPartnerDisplayName(null);
+      setPartnerUsername(null);
+      setPartnerTyping(false);
+      setRealtimeStatus("connecting");
+      setEndedMessageCount(null);
+      setEndedSummaryLoading(false);
+      setMatchStatus("connecting");
+      beginSearchExperience();
+      setView("searching");
+    } catch (error) {
+      console.error("Could not start matchmaking", error);
+      setErrorMessage(
+        creatingGuestSession
+          ? t("تعذّر بدء جلسة الضيف. فعّل Anonymous Sign-Ins في Supabase Auth. {detail}").replace("{detail}", t(getErrorMessage(error, t)))
+          : t("تعذّر بدء البحث. {detail}").replace("{detail}", t(getErrorMessage(error, t))),
+      );
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const cancelSearch = async () => {
+    if (cancellingSearch) return;
+    setCancellingSearch(true);
+    setView("lobby");
+    setNotice(null);
+    setErrorMessage(null);
+
+    try {
+      const pendingRequest = searchRequestRef.current;
+      if (pendingRequest) await pendingRequest;
+
+      if (userId && configured) {
+        const client = getSupabaseClient();
+        const { error: queueError } = await client
+          .from("waiting_queue")
+          .delete()
+          .eq("user_id", userId);
+        if (queueError) throw queueError;
+
+        const { data: activeRoom, error: roomError } = await client
+          .from("chat_rooms")
+          .select("id")
+          .eq("status", "active")
+          .or(`user_one_id.eq.${userId},user_two_id.eq.${userId}`)
+          .limit(1)
+          .maybeSingle();
+        if (roomError) throw roomError;
+
+        if (activeRoom) {
+          const { error: endError } = await client.rpc("end_chat_room", {
+            p_room_id: activeRoom.id,
+          });
+          if (endError) throw endError;
+        }
+      }
+
+      setNotice(t("تم إلغاء البحث."));
+    } catch (error) {
+      console.error("Could not cancel matchmaking", error);
+      setErrorMessage(t("تعذّر إلغاء البحث. {detail}").replace("{detail}", t(getErrorMessage(error, t))));
+    } finally {
+      setCancellingSearch(false);
+    }
+  };
+
+  const moveToNext = async () => {
+    if (!room || roomAction || endingChat) return;
+    if (maintenanceMode) {
+      setErrorMessage(t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة."));
+      return;
+    }
+
+    stopTyping();
+    setEmojiPickerOpen(false);
+    setRoomAction("next");
+    setErrorMessage(null);
+
+    try {
+      const { error } = await getSupabaseClient().rpc("end_chat_room", {
+        p_room_id: room.id,
+      });
+      if (error) throw error;
+
+      setRoom(null);
+      setPartnerId(null);
+      setMessages([]);
+      setDraft("");
+      setPartnerOnline(false);
+      setPartnerCountry(null);
+      setPartnerDisplayName(null);
+      setPartnerUsername(null);
+      setPartnerTyping(false);
+      setEndedMessageCount(null);
+      setEndedSummaryLoading(false);
+      setMatchStatus("connecting");
+      setView("lobby");
+
+      const {
+        data: { session },
+        error: sessionError,
+      } = await getSupabaseClient().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session?.access_token) {
+        throw new Error(t("انتهت جلسة المستخدم؛ سجّل الدخول مجددًا."));
+      }
+      await checkIpBeforeMatch(session.access_token, locale, t);
+      beginSearchExperience();
+      setView("searching");
+    } catch (error) {
+      console.error("Could not move to the next stranger", error);
+      setView("lobby");
+      setErrorMessage(t("تعذّر بدء بحث جديد. {detail}").replace("{detail}", t(getErrorMessage(error, t))));
+    } finally {
+      setRoomAction(null);
+    }
+  };
+
+  const leaveCurrentRoom = async () => {
+    if (!room || endingChat || roomAction) return;
+
+    stopTyping();
+    setEmojiPickerOpen(false);
+    setEndingChat(true);
+    setErrorMessage(null);
+
+    try {
+      const { error } = await getSupabaseClient().rpc("end_chat_room", {
+        p_room_id: room.id,
+      });
+      if (error) throw error;
+
+      setRoom(null);
+      setPartnerId(null);
+      setMessages([]);
+      setDraft("");
+      setPartnerOnline(false);
+      setPartnerCountry(null);
+      setPartnerTyping(false);
+      setEndedMessageCount(null);
+      setEndedSummaryLoading(false);
+      setView("lobby");
+      setNotice(t("تم إنهاء الاتصال."));
+    } catch (error) {
+      console.error("Could not leave the current chat", error);
+      setErrorMessage(t("تعذّر إنهاء المحادثة. {detail}").replace("{detail}", t(getErrorMessage(error, t))));
+    } finally {
+      setEndingChat(false);
+    }
+  };
+
+  const submitReport = async () => {
+    if (!room || !reportReason || reporting || endingChat) return;
+
+    stopTyping();
+    setEmojiPickerOpen(false);
+    setReporting(true);
+    setErrorMessage(null);
+
+    try {
+      const { error } = await getSupabaseClient().rpc(
+        "report_and_block_stranger",
+        {
+          p_room_id: room.id,
+          p_reason: reportReason,
+        },
+      );
+      if (error) throw error;
+
+      setReportOpen(false);
+      setReportReason("");
+      setRoom(null);
+      setPartnerId(null);
+      setMessages([]);
+      setPartnerTyping(false);
+      setPartnerCountry(null);
+      setEndedMessageCount(null);
+      setEndedSummaryLoading(false);
+      setView("lobby");
+      setNotice(
+        view === "chat"
+          ? t("تم استلام البلاغ وحظر هذا الحساب وإنهاء المحادثة.")
+          : t("تم استلام البلاغ وحظر هذا الحساب."),
+      );
+    } catch (error) {
+      console.error("Could not report and block the chat participant", error);
+      const detail = getErrorMessage(error, t);
+      setErrorMessage(
+        detail.includes(
+          "You cannot report a participant outside your active chat room.",
+        )
+          ? t("تعذّر إرسال البلاغ لأن قاعدة البيانات ما زالت تستخدم تعريفًا قديمًا. طبّق تحديث البلاغات في Supabase ثم أعد المحاولة.")
+          : t("تعذّر إرسال البلاغ. {detail}").replace("{detail}", t(detail)),
+      );
+    } finally {
+      setReporting(false);
+    }
+  };
+
+  const changeDraft = (value: string) => {
+    setDraft(value);
+
+    if (typingTimeoutRef.current !== null) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    if (!value.trim()) {
+      stopTyping();
+      return;
+    }
+
+    if (typingThrottleRef.current === null) {
+      sendTyping(true);
+      typingThrottleRef.current = setTimeout(() => {
+        typingThrottleRef.current = null;
+      }, 900);
+    }
+    typingTimeoutRef.current = setTimeout(() => stopTyping(), 1200);
+  };
+
+  const submitMessage = async (messageText: string) => {
+    const body = messageText.trim();
+    if (!room || !userId || view !== "chat" || !body || sending) return;
+    if (body.length > 5000) {
+      setErrorMessage(t("الرسالة أطول من الحد المسموح (5000 حرف)."));
+      return;
+    }
+
+    setSending(true);
+    setErrorMessage(null);
+    stopTyping();
+    setEmojiPickerOpen(false);
+
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("messages")
+        .insert({
+          room_id: room.id,
+          sender_id: userId,
+          body,
+        })
+        .select("*")
+        .single();
+
+      if (error) throw error;
+      setMessages((current) => mergeMessages(current, [data]));
+      recordPassportMessage(data.room_id, data.created_at);
+      setDraft("");
+      if (composerRef.current) {
+        composerRef.current.style.height = "";
+        composerRef.current.style.overflowY = "";
+      }
+      openingPromptRef.current = "";
+      setSelectedOpeningPrompt("");
+    } catch (error) {
+      console.error("Could not send chat message", error);
+      const detail = getErrorMessage(error, t);
+      setErrorMessage(
+        detail.includes("CONTENT_BLOCKED")
+          ? t("لم تُرسل الرسالة لأنها تتضمن كلمة أو رابطًا غير مسموح به. جرّب صياغة أخرى.")
+          : detail.includes("RATE_LIMIT_MESSAGES")
+            ? t("أرسلت رسائل بسرعة. انتظر قليلًا ثم حاول مجددًا.")
+            : t("تعذّر إرسال الرسالة. {detail}").replace("{detail}", t(detail)),
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await submitMessage(draft);
+  };
+
+  const shuffleChatPrompts = () => {
+    const indexes = Array.from({ length: WAITING_PROMPTS.length }, (_, index) => index);
+    for (let index = indexes.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [indexes[index], indexes[swapIndex]] = [indexes[swapIndex], indexes[index]];
+    }
+    setChatPromptIndexes(indexes.slice(0, 3));
+  };
+
+  const selectOpeningPrompt = useCallback((prompt: string) => {
+    const nextPrompt = openingPromptRef.current === prompt ? "" : prompt;
+    openingPromptRef.current = nextPrompt;
+    setSelectedOpeningPrompt(nextPrompt);
+  }, []);
+
+  const insertEmoji = (emoji: string) => {
+    const textarea = composerRef.current;
+    const start = textarea?.selectionStart ?? draft.length;
+    const end = textarea?.selectionEnd ?? draft.length;
+    const nextDraft = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
+
+    changeDraft(nextDraft);
+    setEmojiPickerOpen(false);
+    window.requestAnimationFrame(() => {
+      textarea?.focus();
+      textarea?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
+  const copyEndedSummary = async () => {
+    if (endedMessageCount === null) return;
+
+    try {
+      await navigator.clipboard.writeText(
+        getEndedSummaryText(endedMessageCount, endedDuration, locale, t),
+      );
+      setNotice(t("نُسخ ملخص اللقاء إلى الحافظة."));
+      setErrorMessage(null);
+    } catch (error) {
+      console.error("Could not copy the ended chat summary", error);
+      setErrorMessage(t("تعذّر نسخ الملخص. تحقق من صلاحية الحافظة في المتصفح."));
+    }
+  };
+
+  const shareEndedSummary = async () => {
+    if (endedMessageCount === null) return;
+
+    const text = getEndedSummaryText(endedMessageCount, endedDuration, locale, t);
+    if (!navigator.share) {
+      await copyEndedSummary();
+      return;
+    }
+
+    try {
+      await navigator.share({ title: t("ملخص لقاء من وَنَس"), text });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      console.error("Could not share the ended chat summary", error);
+      setErrorMessage(t("تعذّرت مشاركة الملخص من هذا المتصفح."));
+    }
+  };
+
+  const downloadEndedTranscript = () => {
+    if (endedMessageCount === null || !room) return;
+
+    const transcript = [
+      t("محادثة وَنَس — نسخة محلية"),
+      t("احتفظ بهذا الملف بأمان؛ قد يحتوي على معلومات شخصية كتبها المشاركون."),
+      "",
+      ...messages.map((message) => {
+        const sender = message.sender_id === userId ? t("أنا") : t("الشريك");
+        const time = formatMessageTime(message.created_at, locale);
+        return `${time ? `[${time}] ` : ""}${sender}: ${message.body}`;
+      }),
+    ].join("\n");
+
+    const file = new Blob([transcript], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "wanas-conversation.txt";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice(t("تم تنزيل نسخة المحادثة على جهازك."));
+    setErrorMessage(null);
+  };
+
+  const acknowledgeWarning = async (warning: UserWarning) => {
+    if (warning.acknowledged_at || acknowledgingWarningId) return;
+    setAcknowledgingWarningId(warning.id);
+    setErrorMessage(null);
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("user_warnings")
+        .update({ acknowledged_at: new Date().toISOString() })
+        .eq("id", warning.id)
+        .is("acknowledged_at", null)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("Warning was not acknowledged.");
+      setUserWarnings((current) =>
+        current.map((entry) =>
+          entry.id === warning.id
+            ? { ...entry, acknowledged_at: new Date().toISOString() }
+            : entry,
+        ),
+      );
+    } catch (error) {
+      console.error("Could not acknowledge user warning", error);
+      setErrorMessage(t("تعذّر تأكيد استلام التحذير. حاول مجددًا."));
+    } finally {
+      setAcknowledgingWarningId(null);
+    }
+  };
+
+  const isChatView = view === "chat" || view === "ended";
+  const endedDuration = formatApproximateDuration(room, locale, t);
+  const howItWorksCards = useMemo(
+    () =>
+      HOW_IT_WORKS.map((step) => (
+        <li className={styles.stepCard} key={step.number}>
+          <span className={styles.stepNumber}>{step.number}</span>
+          <div>
+            <h3>{t(step.title)}</h3>
+            <p>{t(step.description)}</p>
+          </div>
+        </li>
+      )),
+    [t],
+  );
+  const starterCategoryCards = useMemo(
+    () =>
+      CONVERSATION_STARTERS.map((group) => (
+        <article className={styles.starterCategory} key={group.category}>
+          <h3>{t(group.category)}</h3>
+          <div className={styles.starterQuestions}>
+            {group.questions.map((question) => {
+              const selected = selectedOpeningPrompt === question;
+              return (
+                <button
+                  type="button"
+                  className={styles.starterPrompt}
+                  aria-pressed={selected}
+                  key={question}
+                  onClick={() => selectOpeningPrompt(question)}
+                >
+                  <span>{t(question)}</span>
+                  {selected ? (
+                    <Check size={16} aria-hidden="true" />
+                  ) : (
+                    <ArrowLeft size={15} aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </article>
+      )),
+    [selectOpeningPrompt, selectedOpeningPrompt, t],
+  );
+  const guideCards = useMemo(
+    () =>
+      CONVERSATION_GUIDE.map((item) => {
+        const GuideIcon = item.icon;
+        return (
+          <article className={styles.guideCard} key={item.title}>
+            <span className={styles.guideIcon}>
+              <GuideIcon size={18} />
+            </span>
+            <span className={styles.guideLabel}>{t(item.label)}</span>
+            <h3>{t(item.title)}</h3>
+            <p>{t(item.description)}</p>
+          </article>
+        );
+      }),
+    [t],
+  );
+  const faqItems = useMemo(
+    () =>
+      FAQ_ITEMS.map((item, index) => (
+        <details className={styles.faqItem} key={item.question}>
+          <summary className={styles.faqQuestion}>
+            <span className={styles.faqNumber}>
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <span className={styles.faqQuestionText}>{t(item.question)}</span>
+            <ChevronDown
+              className={styles.faqChevron}
+              size={18}
+              aria-hidden="true"
+            />
+          </summary>
+          <div className={styles.faqAnswer}>
+            <p>{t(item.answer)}</p>
+          </div>
+        </details>
+      )),
+    [t],
+  );
+
+  return (
+    <div
+      className={`${styles.appShell} ${isChatView ? styles.appShellChat : ""}`}
+    >
+      <header className={styles.header}>
+        <div className={styles.headerInner}>
+          <a
+            className={styles.brand}
+            href={path("/#home")}
+            aria-label={t("وَنَس — الصفحة الرئيسية")}
+            aria-describedby="wanas-beta-badge"
+            onClick={(event) => {
+              event.preventDefault();
+              if (view === "chat") {
+                setErrorMessage(t("أنهِ المحادثة بزر «التالي» قبل المغادرة."));
+              } else {
+                navigateToSection("home");
+              }
+            }}
+          >
+            <span className={styles.brandMark}>
+              <MessageCircle size={21} strokeWidth={2.2} />
+              <span className={styles.brandSpark}>✦</span>
+            </span>
+            <span className={styles.brandName}>
+              <strong>وَنَس</strong>
+              <span>WANAS</span>
+            </span>
+            <span className={styles.betaBadge} id="wanas-beta-badge">
+              {t("تجريبي")}
+            </span>
+          </a>
+
+          {!isChatView ? (
+            <nav className={styles.headerNav} aria-label={t("روابط وَنَس")}>
+              <a href={path("#how-section")} onClick={(event) => { event.preventDefault(); navigateToSection("how-section"); }}>{t("كيف تعمل؟")}</a>
+              <a href={path("#starters-section")} onClick={(event) => { event.preventDefault(); navigateToSection("starters-section"); }}>{t("بدايات الحديث")}</a>
+              <a href={path("#guide-section")} onClick={(event) => { event.preventDefault(); navigateToSection("guide-section"); }}>{t("من دفتر وَنَس")}</a>
+              <a href={path("#faq-section")} onClick={(event) => { event.preventDefault(); navigateToSection("faq-section"); }}>{t("الأسئلة الشائعة")}</a>
+              <a className={styles.headerStartLink} href={path("#match-card")} onClick={(event) => { event.preventDefault(); navigateToSection("match-card"); }}>
+              {t("ابدأ لقاء")}
+                <ArrowLeft size={14} />
+              </a>
+            </nav>
+          ) : (
+            <div className={`${styles.headerMessage} ${styles.chatHeaderStatus}`} role="status">
+              <span
+                className={`${styles.headerDot} ${
+                  view === "ended"
+                    ? styles.chatHeaderStatusEnded
+                    : realtimeStatus === "connected" && partnerOnline
+                      ? styles.chatHeaderStatusOnline
+                      : ""
+                }`}
+              />
+              <span>
+                {view === "ended"
+                  ? t("انتهت المحادثة")
+                  : realtimeStatus === "connecting"
+                    ? t("جارٍ الاتصال")
+                    : realtimeStatus === "disconnected"
+                      ? t("الاتصال غير مستقر")
+                      : partnerOnline
+                        ? t("متصل الآن")
+                        : t("محادثة مجهولة")}
+              </span>
+              {view !== "ended" && partnerDisplayName && (
+                <span className={styles.chatPartnerIdentity}>
+                  <strong>{partnerDisplayName}</strong>
+                  {partnerUsername && <small>@{partnerUsername}</small>}
+                </span>
+              )}
+              {view !== "ended" && partnerCountry && (
+                <span className={styles.chatHeaderCountry}>
+                  <CountryFlag code={partnerCountry} />
+                  {t(COUNTRY_FLAGS[partnerCountry]?.label ?? "دولة الطرف")}
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className={isChatView ? styles.chatHeaderActions : styles.lobbyHeaderActions}>
+            {isChatView && (
+              <>
+                <div className={styles.onlineMenuWrap}>
+                  <button
+                    type="button"
+                    className={styles.onlineMenuButton}
+                    onClick={() => setOnlineMenuOpen((open) => !open)}
+                    aria-expanded={onlineMenuOpen}
+                    aria-haspopup="menu"
+                    aria-controls="online-users-menu"
+                    aria-label={t("{count} متصلين الآن").replace("{count}", formatOnlineCount())}
+                  >
+                    <UsersRound size={16} />
+                    <span>{formatOnlineCount()}</span>
+                    <ChevronDown size={13} />
+                  </button>
+                  {onlineMenuOpen && (
+                    <div
+                      id="online-users-menu"
+                      className={styles.onlineMenu}
+                      role="menu"
+                      aria-label={t("المستخدمون المتصلون")}
+                    >
+                      <div className={styles.onlineMenuSummary}>
+                        <span className={styles.onlineMenuIcon}>
+                          <UsersRound size={18} />
+                        </span>
+                        <div>
+                          <strong>{t("المتصلون الآن")}</strong>
+                          <span>
+                            {formatOnlineCount()} {t("متصلين على وَنَس")}
+                          </span>
+                        </div>
+                      </div>
+                      <p>
+                        {t("لا تظهر هويات المستخدمين أو بلدانهم. نحسب الاتصال اللحظي المتاح عبر جلسات المتصفح.")}
+                      </p>
+                    </div>
+                  )}
+                </div>
+                {(view === "chat" || view === "ended") && room && (
+                  <button
+                    type="button"
+                    className={styles.chatHeaderIconButton}
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setReportOpen(true);
+                    }}
+                    disabled={roomAction !== null || endingChat}
+                    aria-label={t("الإبلاغ عن الشريك")}
+                    title={t("إبلاغ")}
+                  >
+                    <ShieldAlert size={18} />
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              ref={profileTriggerRef}
+              className={`${styles.headerPrivacy} ${styles.headerProfile}`}
+              type="button"
+              onClick={() => {
+                setPassportOpen(false);
+                setProfileOpen(true);
+              }}
+              aria-label={t("فتح بروفايل وَنَس")}
+              aria-haspopup="dialog"
+              aria-expanded={profileOpen}
+              title={t("بروفايل وَنَس")}
+            >
+              <UserRound size={16} aria-hidden="true" />
+              <span>
+                {onboardingProfile?.username ? t("بروفايلي") : t("أضف يوزر")}
+              </span>
+            </button>
+            <button
+              ref={passportTriggerRef}
+              className={styles.headerPrivacy}
+              type="button"
+              onClick={() => setPassportOpen(true)}
+              aria-label={t("فتح جواز سفر وَنَس")}
+              aria-haspopup="dialog"
+              aria-expanded={passportOpen}
+            >
+              <BookMarked size={16} />
+              <span>{t("جواز وَنَس")}</span>
+            </button>
+            <ThemeToggle className={styles.headerThemeToggle} />
+          </div>
+        </div>
+      </header>
+
+      {maintenanceMode && (
+        <aside className={styles.maintenanceBanner} role="alert">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <div>
+            <strong>{t("المطابقة متوقفة مؤقتًا")}</strong>
+            <p>{t("نعمل على تحسين الخدمة. يمكنك العودة لاحقًا.")}</p>
+          </div>
+        </aside>
+      )}
+
+      {announcementText && (
+        <aside className={styles.announcementBanner} role="status">
+          <Megaphone size={18} aria-hidden="true" />
+          <p>{t(announcementText)}</p>
+        </aside>
+      )}
+
+      {userWarnings
+        .filter((warning) => !warning.acknowledged_at)
+        .map((warning) => (
+          <aside
+            className={styles.warningBanner}
+            role="alert"
+            key={warning.id}
+          >
+            <TriangleAlert size={19} aria-hidden="true" />
+            <div className={styles.warningCopy}>
+              <strong>{t("تنبيه من فريق وَنَس")}</strong>
+              <p>{t(warning.message)}</p>
+              <time dateTime={warning.created_at}>
+                {new Intl.DateTimeFormat(localeTag(locale), {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }).format(new Date(warning.created_at))}
+              </time>
+            </div>
+            <button
+              type="button"
+              className={styles.warningAcknowledge}
+              onClick={() => void acknowledgeWarning(warning)}
+              disabled={acknowledgingWarningId === warning.id}
+            >
+              {acknowledgingWarningId === warning.id
+                ? t("جارٍ التأكيد...")
+                : t("فهمت")}
+            </button>
+          </aside>
+        ))}
+
+      {errorMessage && (
+        <div className={styles.feedbackWrap}>
+          <div className={styles.errorBanner} role="alert">
+            <ShieldAlert size={18} />
+            <p>{errorMessage}</p>
+            <button
+              type="button"
+              className={styles.dismissButton}
+              onClick={() => setErrorMessage(null)}
+              aria-label={t("إغلاق التنبيه")}
+            >
+              <X size={17} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {notice && (
+        <div className={styles.feedbackWrap}>
+          <div className={styles.noticeBanner} role="status">
+            <Check size={18} />
+            <p>{notice}</p>
+            <button
+              type="button"
+              className={styles.dismissButton}
+              onClick={() => setNotice(null)}
+              aria-label={t("إغلاق التنبيه")}
+            >
+              <X size={17} />
+            </button>
+            <span className={styles.noticeProgress} aria-hidden="true" />
+          </div>
+        </div>
+      )}
+
+      {isChatView ? (
+        <main className={styles.chatMain}>
+          <section className={styles.chatCard} aria-label={t("غرفة الدردشة")}>
+            <div className={styles.conversation} aria-live="polite">
+              {view === "chat" && realtimeStatus === "connecting" && (
+                <div className={styles.chatWaitingBanner} role="status">
+                  <DotMatrixGlobe
+                    variant="search"
+                    className={styles.waitingGlobe}
+                    paused={passportOpen || profileOpen || reportOpen}
+                  />
+                  <div className={styles.chatWaitingCopy}>
+                    <strong>{t("جارٍ الاتصال...")}</strong>
+                    <p>{t("تشعر بعدم الارتياح؟ يمكنك إنهاء الدردشة في أي وقت.")}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.waitingCancelButton}
+                    onClick={() => void leaveCurrentRoom()}
+                    disabled={endingChat}
+                  >
+                    {endingChat ? (
+                      <LoaderCircle size={15} className={styles.spin} />
+                    ) : (
+                      <X size={15} />
+                    )}
+                    <span>{t("إلغاء")}</span>
+                  </button>
+                </div>
+              )}
+
+              {messages.length === 0 && view === "chat" ? (
+                <div className={styles.emptyConversation}>
+                  <span className={styles.emptyConversationIcon}>
+                    <Coffee size={24} />
+                  </span>
+                  <strong>{t("أهلًا بك في وَنَس")}</strong>
+                  <p>
+                    {t("كن لطيفًا، ولا تشارك بياناتك الشخصية. بداية بسيطة قد تفتح حكاية جميلة.")}
+                  </p>
+                </div>
+              ) : messages.length > 0 ? (
+                <ChatMessageList
+                  messages={messages}
+                  userId={userId}
+                  locale={locale}
+                  t={t}
+                />
+              ) : null}
+
+              {view === "chat" && chatPromptsOpen && (
+                <section className={styles.chatStarterPanel} aria-label={t("بدايات الحديث والألعاب")}>
+                  <div className={styles.chatStarterHeading}>
+                    <div>
+                      <Sparkles size={16} aria-hidden="true" />
+                      <strong>{t("محتاج سؤال تبدأ بيه؟")}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.chatShuffleButton}
+                      onClick={shuffleChatPrompts}
+                      aria-label={t("تغيير أسئلة البداية")}
+                      title={t("أسئلة أخرى")}
+                    >
+                      <Shuffle size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className={styles.chatStarterPills}>
+                    {chatPromptIndexes.map((index) => {
+                      const prompt = WAITING_PROMPTS[index];
+                      if (!prompt) return null;
+                      return (
+                        <button
+                          type="button"
+                          className={styles.chatStarterPill}
+                          key={prompt}
+                          onClick={() => void submitMessage(t(prompt))}
+                          disabled={sending || roomAction !== null}
+                        >
+                          {t(prompt)}
+                          <ArrowLeft size={14} aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className={styles.chatGames}>
+                    <span>{t("أو العبوا لعبة سريعة")}</span>
+                    <div>
+                      {QUICK_GAMES.map((game) => (
+                        <button
+                          type="button"
+                          key={game.label}
+                          onClick={() => void submitMessage(t(game.message))}
+                          disabled={sending || roomAction !== null}
+                        >
+                          {t(game.label)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {partnerTyping && view === "chat" && (
+                <div
+                  className={styles.typingIndicator}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span className={styles.typingDots}>
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span>{t("الطرف الآخر يكتب...")}</span>
+                </div>
+              )}
+
+              {view === "ended" && (
+                <div className={styles.endedNotice} role="status">
+                  <div className={styles.endedNoticeHeader}>
+                    <span className={styles.endedIcon}>
+                      <Heart size={20} />
+                    </span>
+                    <div className={styles.endedNoticeCopy}>
+                      <strong>{t("انتهت المحادثة")}</strong>
+                      <p>
+                        {t("انتهت هذه الجلسة. يمكنك بدء بحث جديد، وستبقى الرسائل السابقة ظاهرة هنا.")}
+                      </p>
+                    </div>
+                  </div>
+                  <div className={styles.endedSummary} aria-label={t("ملخص الجلسة")}>
+                    {endedSummaryLoading ? (
+                      <span className={styles.endedSummaryPending}>
+                        {t("جارٍ تجهيز ملخص الرسائل...")}
+                      </span>
+                    ) : endedMessageCount !== null ? (
+                      <span className={styles.endedSummaryItem}>
+                        <MessageCircle size={15} />
+                        {formatMessageCount(endedMessageCount, locale, t)}
+                      </span>
+                    ) : (
+                      <span className={styles.endedSummaryPending}>
+                        {t("تعذّر تحميل عدد الرسائل.")}
+                      </span>
+                    )}
+                    {endedDuration && (
+                      <span className={styles.endedSummaryItem}>
+                        <Clock size={15} />
+                        {t("المدة التقريبية")}: {endedDuration}
+                      </span>
+                    )}
+                  </div>
+                  {endedMessageCount !== null && (
+                    <div className={styles.endedActions}>
+                      <button
+                        type="button"
+                        onClick={() => void copyEndedSummary()}
+                      >
+                        <Copy size={14} />
+                        {t("نسخ الملخص")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void shareEndedSummary()}
+                      >
+                        <Share2 size={14} />
+                        {t("مشاركة الملخص")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={downloadEndedTranscript}
+                      >
+                        <Download size={14} />
+                        {t("تنزيل المحادثة")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {view === "chat" ? (
+              <form
+                className={styles.composer}
+                onSubmit={sendMessage}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && emojiPickerOpen) {
+                    setEmojiPickerOpen(false);
+                  }
+                }}
+              >
+                {selectedOpeningPrompt && (
+                  <div className={styles.openingDraftNotice}>
+                    <span className={styles.openingDraftLabel}>
+                      <Sparkles size={14} />
+                      <span>{t("بداية مقترحة من بدايات الحديث")}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.openingDraftRemove}
+                      onClick={() => {
+                        if (draft === t(selectedOpeningPrompt)) changeDraft("");
+                        openingPromptRef.current = "";
+                        setSelectedOpeningPrompt("");
+                      }}
+                    >
+                      {t("إزالة")}
+                    </button>
+                  </div>
+                )}
+                <label className={styles.srOnly} htmlFor="chat-message">
+                  {t("اكتب رسالتك")}
+                </label>
+                <div className={styles.composerRow}>
+                  <button
+                    type="button"
+                    className={styles.chatSkipButton}
+                    onClick={() => void moveToNext()}
+                    disabled={roomAction !== null || endingChat || starting}
+                  >
+                    {roomAction === "next" ? (
+                      <LoaderCircle size={16} className={styles.spin} />
+                    ) : (
+                      <ArrowRight size={16} aria-hidden="true" />
+                    )}
+                    <span>{t("تخطي")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.chatPromptToggle}
+                    onClick={() => setChatPromptsOpen((open) => !open)}
+                    aria-label={t(chatPromptsOpen ? "إخفاء بدايات الحديث" : "عرض بدايات الحديث")}
+                    aria-expanded={chatPromptsOpen}
+                  >
+                    <Sparkles size={18} aria-hidden="true" />
+                  </button>
+                  <textarea
+                    ref={composerRef}
+                    id="chat-message"
+                    value={draft}
+                    onChange={(event) => changeDraft(event.target.value)}
+                    onKeyDown={(event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        void submitMessage(draft);
+                      }
+                    }}
+                    placeholder={t("اكتب رسالة لطيفة...")}
+                    maxLength={5000}
+                    rows={1}
+                    disabled={sending || roomAction !== null}
+                  />
+                  <div className={styles.composerActions}>
+                    <div className={styles.emojiControl}>
+                      <button
+                        type="button"
+                        className={styles.emojiButton}
+                        aria-label={t("اختيار إيموجي")}
+                        aria-expanded={emojiPickerOpen}
+                        aria-controls="chat-emoji-picker"
+                        onClick={() => setEmojiPickerOpen((open) => !open)}
+                        disabled={sending || roomAction !== null}
+                      >
+                        <Smile size={19} />
+                      </button>
+                      {emojiPickerOpen && (
+                        <div
+                          id="chat-emoji-picker"
+                          className={styles.emojiMenu}
+                          role="group"
+                          aria-label={t("إيموجي مقترحة")}
+                        >
+                          {QUICK_EMOJIS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              className={styles.emojiOption}
+                              aria-label={t("إدراج {emoji}").replace("{emoji}", emoji)}
+                              onClick={() => insertEmoji(emoji)}
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="submit"
+                      className={styles.sendButton}
+                      aria-label={t("إرسال الرسالة")}
+                      disabled={
+                        !draft.trim() || sending || roomAction !== null
+                      }
+                    >
+                      {sending ? (
+                        <LoaderCircle size={19} className={styles.spin} />
+                      ) : (
+                        <Send size={18} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div className={styles.composerMeta}>
+                  <p className={styles.composerHint}>
+                    {t("كن لطيفًا، ولا تشارك بياناتك الشخصية.")}
+                  </p>
+                  <span className={styles.messageLimit}>
+                    {draft.length}/5000
+                  </span>
+                </div>
+              </form>
+            ) : (
+              <div className={styles.endedFooter}>
+                <button
+                  type="button"
+                  className={styles.newMatchButton}
+                  onClick={() => void startSearch()}
+                  disabled={starting}
+                >
+                  {starting ? (
+                    <LoaderCircle size={19} className={styles.spin} />
+                  ) : (
+                    <ArrowRight size={19} aria-hidden="true" />
+                  )}
+                  <span>{t("ابحث عن شخص جديد")}</span>
+                </button>
+              </div>
+            )}
+          </section>
+
+          <p className={styles.chatFootnote}>
+            <ShieldCheck size={15} />
+            <span>{t("لا تظهر هويتك للطرف الآخر.")}</span>
+          </p>
+        </main>
+      ) : (
+        <main className={styles.lobbyMain} id="home">
+          <section className={styles.lobbyGrid}>
+            <div className={styles.heroCopy}>
+              <span className={styles.heroEyebrow}>
+                <Sparkles size={15} />
+                {t("لقاءات عفوية، بقلوب قريبة")}
+              </span>
+              <h1>
+                {t("لأن كل غريب")}
+                <br />
+                <span>{t("ممكن يبقى صاحب.")}</span>
+              </h1>
+              <p className={styles.heroDescription}>
+                {t("مساحة هادئة تجمعك بشخص جديد. ابدأ بكلمة، واكتشف حكاية لم تكن تعرف أنك تحتاجها.")}
+              </p>
+
+              <div className={styles.heroScene}>
+                <DotMatrixGlobe
+                  variant="hero"
+                  paused={passportOpen || profileOpen || reportOpen}
+                  matchPhase={
+                    view === "searching"
+                      ? "searching"
+                      : view === "matched"
+                        ? "matched"
+                        : "idle"
+                  }
+                  matchedCountry={partnerCountry}
+                />
+                {(view === "searching" || view === "matched") && (
+                  <div
+                    className={`${styles.matchMapStatus} ${
+                      view === "matched" ? styles.matchMapStatusFound : ""
+                    }`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className={styles.matchMapStatusDot} />
+                    {view === "matched" && partnerCountry && (
+                      <CountryFlag code={partnerCountry} decorative />
+                    )}
+                    <span>
+                      {view === "searching"
+                        ? t("جارٍ البحث عن شريك...")
+                        : partnerCountry
+                          ? t("تم الاتصال بشريك يفضّل {country}").replace("{country}", t(COUNTRY_FLAGS[partnerCountry]?.label ?? "هذه الدولة"))
+                          : t("عثرنا على شريك.. جارٍ فتح المحادثة")}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <span className={styles.heroSceneCaption}>
+                <Sparkles size={15} />
+                <span>{t("أجمل الحكايات تبدأ بـ «أهلًا»")}</span>
+              </span>
+
+              <div className={styles.featureList}>
+                <div className={styles.featureItem}>
+                  <span className={styles.featureIcon}>
+                    <UsersRound size={18} />
+                  </span>
+                  <span>{t("لقاء مع شخص واحد")}</span>
+                </div>
+                <div className={styles.featureItem}>
+                  <span className={styles.featureIcon}>
+                    <ShieldCheck size={18} />
+                  </span>
+                  <span>{t("حساب ضيف بلا بيانات شخصية")}</span>
+                </div>
+                <div className={styles.featureItem}>
+                  <span className={styles.featureIcon}>
+                    <Globe size={18} />
+                  </span>
+                  <span>{t("اختر لغتك، والباقي عفوي")}</span>
+                </div>
+              </div>
+            </div>
+
+            <aside className={styles.matchCard} id="match-card">
+              <div className={styles.cardOrnament} aria-hidden="true">
+                <span />
+                <span />
+              </div>
+
+              {view === "matched" ? (
+                <div className={styles.searchPanel} role="status" aria-live="polite">
+                  <span className={styles.cardEyebrow}>{t("تم العثور على شريك")}</span>
+                  <h2>
+                    {partnerCountry
+                      ? t("شريك يفضّل {country}").replace("{country}", t(COUNTRY_FLAGS[partnerCountry]?.label ?? "دولتك المفضلة"))
+                      : t("عثرنا على شريك")}
+                  </h2>
+                  <p>{t("نجهّز مساحة هادئة لتبدأ المحادثة.")}</p>
+                  <div className={styles.matchConnectionStatus}>
+                    <span className={styles.matchStatusDot} />
+                    {t("جارٍ فتح المحادثة")}
+                  </div>
+                  <div className={styles.searchProgress}>
+                    <span />
+                  </div>
+                </div>
+              ) : view === "searching" ? (
+                <div className={styles.searchPanel}>
+                  <div className={styles.searchSafety}>
+                    <ShieldCheck size={17} />
+                    <span>
+                      {t("تشعر بعدم الارتياح؟ يمكنك إنهاء الدردشة في أي وقت.")}
+                    </span>
+                  </div>
+                  <span className={styles.cardEyebrow}>{t("لحظة من فضلك")}</span>
+                  <h2>
+                    {matchStatus === "connecting"
+                      ? t("جارٍ الاتصال...")
+                      : t("جارٍ البحث عن شريك...")}
+                  </h2>
+                  <p>
+                    {t("نبحث عن شخص يشاركك اللغة والتفضيلات. قد يستغرق العثور على شريك بعض الوقت.")}
+                  </p>
+                  <div className={styles.searchPreference}>
+                    <span>
+                      <Languages size={15} />
+                      {languageOptions.find((item) => item.value === language)?.label}
+                    </span>
+                    <span>
+                      <MapPin size={15} />
+                      {countryOptions.find((item) => item.value === country)?.label}
+                    </span>
+                  </div>
+                  <div className={styles.matchConnectionStatus} role="status">
+                    <span className={styles.matchStatusDot} />
+                    {matchStatus === "connecting"
+                      ? t("جارٍ الاتصال بخدمة المطابقة")
+                      : t("متصل بخدمة المطابقة — أنت في قائمة الانتظار")}
+                  </div>
+                  <div className={styles.waitingDetails}>
+                    <div className={styles.waitingTimer}>
+                      <Clock size={14} aria-hidden="true" />
+                      <span>{t("مدة الانتظار")}</span>
+                      <time
+                        dateTime={`PT${Math.max(0, Math.floor((searchClock - (searchStartedAt ?? searchClock)) / 1000))}S`}
+                      >
+                        {formatWaitingDuration(
+                          Math.max(
+                            0,
+                            Math.floor(
+                              (searchClock - (searchStartedAt ?? searchClock)) /
+                                1000,
+                            ),
+                          ),
+                          locale,
+                        )}
+                      </time>
+                    </div>
+                    <p
+                      className={styles.icebreakerSuggestion}
+                      aria-live="polite"
+                      aria-atomic="true"
+                    >
+                      <Sparkles size={14} aria-hidden="true" />
+                      <span>
+                        {t("سؤال خفيف لكسر الجليد:")}{" "}
+                        <strong>
+                          {t(waitingPromptIndex === null
+                            ? WAITING_PROMPTS[0]
+                            : WAITING_PROMPTS[waitingPromptIndex])}
+                        </strong>
+                      </span>
+                    </p>
+                  </div>
+                  <div className={styles.searchProgress}>
+                    <span />
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.cancelSearchButton}
+                    onClick={() => void cancelSearch()}
+                    disabled={cancellingSearch}
+                  >
+                    {cancellingSearch ? (
+                      <LoaderCircle size={15} className={styles.spin} />
+                    ) : (
+                      <X size={15} />
+                    )}
+                    <span>{t(cancellingSearch ? "جارٍ الإلغاء..." : "إلغاء")}</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className={styles.cardHeading}>
+                    <div className={styles.cardHeadingTopline}>
+                      <span className={styles.cardEyebrow}>{t("لقاءك يبدأ هنا")}</span>
+                      <span
+                        className={styles.matchOnlineBadge}
+                        aria-label={t("{count} متصلون الآن").replace("{count}", formatOnlineCount())}
+                      >
+                        <span className={styles.matchOnlineDot} aria-hidden="true" />
+                        <strong>
+                          {formatOnlineCount()}
+                        </strong>
+                        <span>{t("متصلون الآن")}</span>
+                      </span>
+                    </div>
+                    <h2>{t("على أي لغة نبدأ؟")}</h2>
+                    <p>{t("اختر ما يريحك، واترك التعارف للبداية.")}</p>
+                  </div>
+
+                  <div className={styles.formFields}>
+                    <div className={styles.formField}>
+                      <label
+                        id="preferred-language-label"
+                        htmlFor="preferred-language"
+                      >
+                        <Languages size={16} />
+                        {t("لغة المحادثة")}
+                      </label>
+                      <PreferenceDropdown
+                        kind="language"
+                        id="preferred-language"
+                        labelledBy="preferred-language-label"
+                        items={languageOptions}
+                        value={language}
+                        onChange={setLanguage}
+                        disabled={booting || starting}
+                      />
+                    </div>
+
+                    <div className={styles.formField}>
+                      <label
+                        id="preferred-country-label"
+                        htmlFor="preferred-country"
+                      >
+                        <MapPin size={16} />
+                        {t("الدولة")}
+                        <small>{t("اختياري")}</small>
+                      </label>
+                      <PreferenceDropdown
+                        kind="country"
+                        id="preferred-country"
+                        labelledBy="preferred-country-label"
+                        items={countryOptions}
+                        value={country}
+                        onChange={setCountry}
+                        disabled={booting || starting}
+                      />
+                    </div>
+                  </div>
+
+                  {!configured && (
+                    <div className={styles.configNotice} role="status">
+                      <ShieldAlert size={18} />
+                      <div>
+                        <strong>{t("باقي إعداد صغير قبل البدء")}</strong>
+                        <p>
+                          {t("أنشئ")} <code>.env.local</code> {t("في جذر المشروع، وأضف")}
+                          <code> NEXT_PUBLIC_SUPABASE_URL </code> {t("و")}
+                          <code> NEXT_PUBLIC_SUPABASE_ANON_KEY </code>
+                          {t("من إعدادات مشروعك، ثم أعد تشغيل التطبيق.")}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {booting && configured && (
+                    <p className={styles.bootMessage} role="status">
+                      <LoaderCircle size={15} className={styles.spin} />
+                      {t("جارٍ استعادة جلستك...")}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    className={styles.startButton}
+                    onClick={() => void startSearch()}
+                    disabled={
+                      !configured ||
+                      booting ||
+                      starting ||
+                      cancellingSearch ||
+                      maintenanceMode
+                    }
+                  >
+                    {starting ? (
+                      <LoaderCircle size={19} className={styles.spin} />
+                    ) : (
+                      <Sparkles size={18} />
+                    )}
+                    <span>{t("ابدأ وَنَس")}</span>
+                    <ArrowLeft size={18} className={styles.startArrow} />
+                  </button>
+
+                  <p className={styles.privacyNote}>
+                    <ShieldCheck size={15} />
+                    <span>{t("ندخلك كضيف؛ لا نطلب بريدًا أو رقم هاتف.")}</span>
+                  </p>
+                </>
+              )}
+            </aside>
+          </section>
+
+          <div className={styles.lobbySections}>
+            <section
+              className={styles.contentSection}
+              id="how-section"
+              aria-labelledby="how-title"
+            >
+              <div className={styles.sectionHeading}>
+                <span className={styles.sectionEyebrow}>
+                  <span className={styles.eyebrowLine} />
+                  {t("لقاء بسيط، على راحتك")}
+                </span>
+                <h2 className={styles.sectionTitle} id="how-title">
+                  {t("كيف تعمل الخدمة؟")}
+                </h2>
+                <p className={styles.sectionDescription}>
+                  {t("ثلاث خطوات قصيرة، والباقي يصنعه الحديث بينكما.")}
+                </p>
+              </div>
+              <ol className={styles.stepsGrid}>
+                {howItWorksCards}
+              </ol>
+            </section>
+
+            <section
+              className={styles.contentSection}
+              id="starters-section"
+              aria-labelledby="starters-title"
+            >
+              <div className={styles.sectionHeading}>
+                <span className={styles.sectionEyebrow}>
+                  <span className={styles.eyebrowLine} />
+                  {t("لا تعرف بمَ تبدأ؟")}
+                </span>
+                <h2 className={styles.sectionTitle} id="starters-title">
+                  {t("بدايات الحديث")}
+                </h2>
+                <p className={styles.sectionDescription}>
+                  {t("اختر سؤالًا يفتح بابًا لطيفًا، وعدّله كما تحب قبل الإرسال.")}
+                </p>
+              </div>
+              <div className={styles.starterGrid}>
+                {starterCategoryCards}
+              </div>
+              <p className={styles.starterFeedback} role="status">
+                {selectedOpeningPrompt ? (
+                  <>
+                    {t("ستظهر هذه البداية في حقل الكتابة عند فتح المحادثة:")}{" "}
+                    <strong>{t(selectedOpeningPrompt)}</strong>
+                  </>
+                ) : (
+                  t("اختر أي سؤال؛ سيبقى محفوظًا كبداية مقترحة حتى تبدأ المحادثة.")
+                )}
+              </p>
+            </section>
+
+            <section
+              className={`${styles.contentSection} ${styles.guideSection}`}
+              id="guide-section"
+              aria-labelledby="guide-title"
+            >
+              <div className={styles.sectionHeading}>
+                <span className={styles.sectionEyebrow}>
+                  <span className={styles.eyebrowLine} />
+                  {t("أفكار صغيرة لحديث أدفأ")}
+                </span>
+                <h2 className={styles.sectionTitle} id="guide-title">
+                  {t("من دفتر وَنَس")}
+                </h2>
+                <p className={styles.sectionDescription}>
+                  {t("تلميحات خفيفة تساعد البدايات، من غير قواعد أو تكلف.")}
+                </p>
+              </div>
+              <div className={styles.guideGrid}>
+                {guideCards}
+              </div>
+            </section>
+
+            <section
+              className={`${styles.contentSection} ${styles.featuredArticleSection}`}
+              aria-labelledby="featured-article-title"
+            >
+              <div className={styles.sectionHeading}>
+                <span className={styles.sectionEyebrow}>
+                  <span className={styles.eyebrowLine} />
+                  {t("دليل وَنَس من هاتفك")}
+                </span>
+                <h2 className={styles.sectionTitle}>
+                  {t("مقالة مميزة")}
+                </h2>
+                <p className={styles.sectionDescription}>
+                  {t("تعرّف على طريقة بدء محادثة من متصفح الهاتف دون تنزيل تطبيق.")}
+                </p>
+              </div>
+              <Link
+                className={styles.featuredArticleCard}
+                href={path("/articles/mobile-chat-without-app")}
+                aria-labelledby="featured-article-title"
+              >
+                <span className={styles.featuredArticleImage}>
+                  <Image
+                    src="/images/articles/wanas-app-or-website-cover.png"
+                    alt={t("غلاف مقال وَنَس: دردش من متصفح هاتفك بدون تنزيل تطبيق.")}
+                    fill
+                    sizes="(max-width: 760px) calc(100vw - 32px), 580px"
+                  />
+                </span>
+                <span className={styles.featuredArticleContent}>
+                  <span className={styles.featuredArticleMeta}>
+                    <span>
+                      <BookMarked size={14} aria-hidden="true" />
+                      {t("مقالة مميزة")}
+                    </span>
+                    <time dateTime="2026-12-17">{t("١٧ ديسمبر ٢٠٢٦")}</time>
+                  </span>
+                  <h3
+                    className={styles.featuredArticleTitle}
+                    id="featured-article-title"
+                  >
+                    {t("هل أحتاج إلى تطبيق وَنَس؟")}
+                  </h3>
+                  <span className={styles.featuredArticleSummary}>
+                    {t("ابدأ محادثة من متصفح هاتفك مباشرة، واكتشف خطوات استخدام وَنَس بدون تنزيل تطبيق.")}
+                  </span>
+                  <span className={styles.featuredArticleCta}>
+                    {t("اقرأ المقالة بالكامل")}
+                    <ArrowLeft
+                      className={styles.featuredArticleArrow}
+                      size={16}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </span>
+              </Link>
+            </section>
+
+            <section
+              className={styles.contentSection}
+              id="faq-section"
+              aria-labelledby="faq-title"
+            >
+              <div className={styles.sectionHeading}>
+                <span className={styles.sectionEyebrow}>
+                  <span className={styles.eyebrowLine} />
+                  {t("إجابات على راحتك")}
+                </span>
+                <h2 className={styles.sectionTitle} id="faq-title">
+                  {t("الأسئلة الشائعة")}
+                </h2>
+              </div>
+              <div className={styles.faqList}>
+                {faqItems}
+              </div>
+            </section>
+          </div>
+
+          <section className={styles.bottomNote} id="safety-notes">
+            <span className={styles.bottomNoteIcon}>
+              <Heart size={18} />
+            </span>
+            <div>
+              <strong>{t("خُذ من وَنَس ما يليق بك")}</strong>
+              <p>
+                {t("لا تشارك معلوماتك الخاصة، واستخدم «إبلاغ وحظر» إذا شعرت بعدم الارتياح.")}
+              </p>
+            </div>
+            <span className={styles.bottomNoteDecoration} aria-hidden="true">
+              وَنَس
+            </span>
+          </section>
+        </main>
+      )}
+
+      <footer
+        className={`${styles.footer} ${
+          isChatView ? styles.footerCompact : styles.footerLanding
+        }`}
+      >
+        {isChatView ? (
+          <>
+            <span>وَنَس | WANAS</span>
+            <span>{t("مساحة للّقاء، لا للأحكام.")}</span>
+            <LocaleSwitcher compact />
+          </>
+        ) : (
+          <>
+            <div className={styles.footerTop}>
+              <div className={styles.footerBrandColumn}>
+                <a
+                  className={styles.footerBrand}
+                  href={path("/#home")}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigateToSection("home");
+                  }}
+                >
+                  <span className={styles.footerBrandMark}>
+                    <MessageCircle size={19} />
+                    <span>✦</span>
+                  </span>
+                  <span>
+                    <strong>وَنَس</strong>
+                    <small>WANAS</small>
+                  </span>
+                </a>
+                <p>
+                  {t("مساحة هادئة للقاء أشخاص جدد، وحديث يبدأ بتحية وينتهي بذكرى لطيفة.")}
+                </p>
+                <span className={styles.footerMotto}>
+                  {t("كل غريب ممكن يبقى صاحب.")}
+                </span>
+                <LocaleSwitcher />
+              </div>
+
+              <nav className={styles.footerLinks} aria-label={t("استكشف وَنَس")}>
+                <strong>{t("استكشف")}</strong>
+                <a href={path("#how-section")} onClick={(event) => { event.preventDefault(); navigateToSection("how-section"); }}>{t("كيف تعمل الخدمة؟")}</a>
+                <a href={path("#starters-section")} onClick={(event) => { event.preventDefault(); navigateToSection("starters-section"); }}>{t("بدايات الحديث")}</a>
+                <a href={path("#guide-section")} onClick={(event) => { event.preventDefault(); navigateToSection("guide-section"); }}>{t("من دفتر وَنَس")}</a>
+                <a href={path("#faq-section")} onClick={(event) => { event.preventDefault(); navigateToSection("faq-section"); }}>{t("الأسئلة الشائعة")}</a>
+                <a href={path("#safety-notes")} onClick={(event) => { event.preventDefault(); navigateToSection("safety-notes"); }}>{t("إرشادات الأمان")}</a>
+              </nav>
+
+              <div className={styles.footerLinks}>
+                <strong>{t("مساحتك")}</strong>
+                <a href={path("#match-card")} onClick={(event) => { event.preventDefault(); navigateToSection("match-card"); }}>{t("ابدأ لقاءً جديدًا")}</a>
+                <button type="button" onClick={() => setPassportOpen(true)}>
+                  {t("جواز سفر وَنَس")}
+                </button>
+                <a href={path("#preferred-language")} onClick={(event) => { event.preventDefault(); navigateToSection("match-card"); }}>{t("اختيار اللغة")}</a>
+              </div>
+
+              <nav className={styles.footerPrivacyLinks} aria-label={t("السياسات والشروط")}>
+                <strong>
+                  <ShieldCheck size={15} />
+                  {t("الثقة والأمان")}
+                </strong>
+                <a href={path("/privacy")}>{t("سياسة الخصوصية")}</a>
+                <a href={path("/terms")}>{t("شروط الاستخدام")}</a>
+                <a href={path("/community-guidelines")}>{t("إرشادات المجتمع")}</a>
+                <a href={path("/safety")}>{t("دليل الأمان")}</a>
+                <a href={path("/about")}>{t("عن وَنَس")}</a>
+              </nav>
+            </div>
+
+            <div className={styles.footerBottom}>
+              <span>وَنَس | WANAS</span>
+              <span>{t("مساحة للّقاء، لا للأحكام.")}</span>
+              <button
+                type="button"
+                className={`${styles.backToTop} ${
+                  backToTopAnimating ? styles.backToTopAnimating : ""
+                }`}
+                onClick={scrollBackToTop}
+                aria-label={t("العودة إلى أعلى الصفحة")}
+              >
+                <span aria-hidden="true">↑</span>
+                {t("العودة إلى الأعلى")}
+              </button>
+            </div>
+          </>
+        )}
+      </footer>
+
+      <PassportPanel
+        open={passportOpen}
+        data={passportData}
+        loaded={passportLoaded}
+        storageError={passportStorageError}
+        onClose={closePassport}
+        onReset={resetPassport}
+      />
+
+      {profileOpen && (
+        <ProfilePanel
+          open={profileOpen}
+          profile={onboardingProfile}
+          onClose={closeProfile}
+          onSave={onUpdateProfile}
+          onRestartOnboarding={onRestartOnboarding}
+        />
+      )}
+
+      {reportOpen && (
+        <div className={styles.modalBackdrop}>
+          <section
+            className={styles.reportDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-title"
+            aria-describedby="report-description"
+          >
+            <button
+              type="button"
+              className={styles.modalClose}
+              onClick={() => setReportOpen(false)}
+              disabled={reporting}
+              aria-label={t("إغلاق نافذة البلاغ")}
+            >
+              <X size={19} />
+            </button>
+            <span className={styles.reportIcon}>
+              <ShieldAlert size={23} />
+            </span>
+            <span className={styles.cardEyebrow}>{t("نحن هنا للمساعدة")}</span>
+            <h2 id="report-title">{t("إبلاغ وحظر")}</h2>
+            <p id="report-description">
+              {t("اختر السبب المناسب. سنسجل البلاغ ونحظر هذا الحساب")}
+              {view === "chat" ? t(" وننهي المحادثة.") : "."}
+            </p>
+
+            <fieldset className={styles.reasonList}>
+              <legend className={styles.srOnly}>{t("سبب الإبلاغ")}</legend>
+              {REPORT_REASONS.map((reason) => (
+                <label key={reason} className={styles.reasonOption}>
+                  <input
+                    type="radio"
+                    name="report-reason"
+                    value={reason}
+                    checked={reportReason === reason}
+                    onChange={() => setReportReason(reason)}
+                  />
+                  <span className={styles.radioVisual} />
+                  <span>{t(reason)}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <div className={styles.dialogActions}>
+              <button
+                type="button"
+                className={styles.dialogCancel}
+                onClick={() => setReportOpen(false)}
+                disabled={reporting}
+              >
+                {t("تراجع")}
+              </button>
+              <button
+                type="button"
+                className={styles.dialogConfirm}
+                onClick={() => void submitReport()}
+                disabled={!reportReason || reporting}
+              >
+                {reporting ? (
+                  <LoaderCircle size={17} className={styles.spin} />
+                ) : (
+                  <ShieldAlert size={17} />
+                )}
+                <span>{t("إرسال وحظر")}</span>
+              </button>
+            </div>
+            <p className={styles.dialogPrivacy}>
+              <ShieldCheck size={14} />
+              {t("لا نشارك هوية المُبلّغ مع الطرف الآخر.")}
+            </p>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function WanasApp() {
+  const { t } = useLocale();
+  const [onboardingState, setOnboardingState] = useState<
+    "checking" | "onboarding" | "ready"
+  >("checking");
+  const [onboardingProfile, setOnboardingProfile] =
+    useState<OnboardingProfile | null>(null);
+  const [storageWarning, setStorageWarning] = useState(false);
+  const [profileSyncWarning, setProfileSyncWarning] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const forceOnboarding =
+        process.env.NODE_ENV === "development" &&
+        new URLSearchParams(window.location.search).get("onboarding") ===
+          "show";
+      setOnboardingProfile(readOnboardingProfile());
+      setOnboardingState(
+        forceOnboarding || !hasCompletedOnboarding() ? "onboarding" : "ready",
+      );
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const completeOnboarding = useCallback((profile: OnboardingProfile) => {
+    const profileWithVisitorId = {
+      ...profile,
+      visitorId: getOrCreateVisitorId(),
+    };
+    const saveResult = saveOnboardingProfile(profileWithVisitorId);
+    setOnboardingProfile(profileWithVisitorId);
+    setStorageWarning(
+      !saveResult.completionSaved ||
+        (profile.showName && !saveResult.profileSaved),
+    );
+    setOnboardingState("ready");
+    void fetch("/api/onboarding", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        visitorId: profileWithVisitorId.visitorId,
+        gender: profileWithVisitorId.gender,
+        ageRange: profileWithVisitorId.age,
+        showName: profileWithVisitorId.showName,
+        displayName: profileWithVisitorId.displayName,
+        username: profileWithVisitorId.username,
+        termsAccepted: true,
+      }),
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Visitor profile sync failed.");
+        setProfileSyncWarning(false);
+      })
+      .catch(() => {
+        setProfileSyncWarning(true);
+      });
+  }, []);
+
+  const updateOnboardingProfile = useCallback(
+    (profile: OnboardingProfile) => {
+      const saveResult = saveOnboardingProfile(profile);
+      setOnboardingProfile(profile);
+      return saveResult.profileSaved;
+    },
+    [],
+  );
+  const restartOnboarding = useCallback(
+    () => setOnboardingState("onboarding"),
+    [],
+  );
+
+  if (onboardingState === "checking") {
+    return (
+      <main className={onboardingStyles.loadingScreen} aria-busy="true">
+        <strong>وَنَس</strong>
+        <span>{t("جارٍ تجهيز مساحتك...")}</span>
+      </main>
+    );
+  }
+
+  if (onboardingState === "onboarding") {
+    return <Onboarding onComplete={completeOnboarding} />;
+  }
+
+  return (
+    <>
+      <WanasExperience
+        onboardingProfile={onboardingProfile}
+        onUpdateProfile={updateOnboardingProfile}
+        onRestartOnboarding={restartOnboarding}
+      />
+      {storageWarning && (
+        <p className={onboardingStyles.storageWarning} role="alert">
+          {t(
+            "تعذّر حفظ إعداداتك على هذا الجهاز. قد تظهر شاشة التهيئة مجددًا بعد تحديث الصفحة.",
+          )}
+        </p>
+      )}
+      {profileSyncWarning && (
+        <p
+          className={`${onboardingStyles.storageWarning} ${onboardingStyles.profileSyncWarning}`}
+          role="status"
+        >
+          {t(
+            "تم حفظ اختياراتك محليًا، لكن تعذّر مزامنة ملف الزائر مؤقتًا.",
+          )}
+        </p>
+      )}
+    </>
+  );
+}

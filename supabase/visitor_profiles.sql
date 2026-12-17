@@ -1,0 +1,182 @@
+-- Run after supabase/schema.sql. Keep profile and network data server-only.
+create table if not exists public.visitor_profiles (
+  visitor_id uuid primary key,
+  auth_user_id uuid unique references auth.users (id) on delete set null,
+  gender text not null
+    constraint visitor_profiles_gender_check check (gender in ('boy', 'girl')),
+  age_range text not null
+    constraint visitor_profiles_age_range_check check (
+      age_range in ('16-21', '22-28', '29-39', '40-49', '50-60')
+    ),
+  show_name boolean not null,
+  display_name text,
+  username text
+    constraint visitor_profiles_username_format_check check (
+      username is null or username ~ '^[A-Za-z0-9_]{3,24}$'
+    ),
+  terms_accepted_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint visitor_profiles_display_name_length_check check (
+    display_name is null or char_length(btrim(display_name)) between 2 and 40
+  )
+);
+
+alter table public.visitor_profiles
+  drop constraint if exists visitor_profiles_hidden_name_check;
+
+create unique index if not exists visitor_profiles_username_lower_idx
+  on public.visitor_profiles (lower(username))
+  where username is not null;
+
+create table if not exists public.visitor_profile_security (
+  visitor_id uuid primary key
+    references public.visitor_profiles (visitor_id) on delete cascade,
+  ip_address inet,
+  user_agent text,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists visitor_profile_security_ip_idx
+  on public.visitor_profile_security (ip_address)
+  where ip_address is not null;
+
+create table if not exists public.visitor_profile_identities (
+  id uuid primary key default gen_random_uuid(),
+  visitor_id uuid not null
+    references public.visitor_profiles (visitor_id) on delete cascade,
+  auth_user_id uuid not null references auth.users (id) on delete cascade,
+  provider text not null
+    constraint visitor_profile_identities_provider_check
+      check (provider in ('google', 'facebook', 'github')),
+  provider_subject text not null,
+  created_at timestamptz not null default now(),
+  constraint visitor_profile_identities_auth_provider_unique
+    unique (auth_user_id, provider),
+  constraint visitor_profile_identities_provider_subject_unique
+    unique (provider, provider_subject)
+);
+
+comment on table public.visitor_profile_identities is
+  'Server-only mapping for future Google, Facebook, or GitHub sign-in identities.';
+
+alter table public.visitor_profiles enable row level security;
+alter table public.visitor_profile_security enable row level security;
+alter table public.visitor_profile_identities enable row level security;
+
+revoke all on table
+  public.visitor_profiles,
+  public.visitor_profile_security,
+  public.visitor_profile_identities
+from public, anon, authenticated;
+
+grant select, insert, update on table public.visitor_profiles to service_role;
+grant select, insert, update on table public.visitor_profile_security to service_role;
+grant select, insert, update, delete
+  on table public.visitor_profile_identities to service_role;
+
+create or replace function public.upsert_visitor_profile(
+  p_visitor_id uuid,
+  p_gender text,
+  p_age_range text,
+  p_show_name boolean,
+  p_display_name text,
+  p_username text,
+  p_ip_address inet,
+  p_user_agent text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  insert into public.visitor_profiles (
+    visitor_id,
+    gender,
+    age_range,
+    show_name,
+    display_name,
+    username,
+    terms_accepted_at
+  )
+  values (
+    p_visitor_id,
+    p_gender,
+    p_age_range,
+    p_show_name,
+    p_display_name,
+    p_username,
+    now()
+  )
+  on conflict (visitor_id) do update
+    set gender = excluded.gender,
+        age_range = excluded.age_range,
+        show_name = excluded.show_name,
+        display_name = excluded.display_name,
+        username = excluded.username,
+        terms_accepted_at = excluded.terms_accepted_at,
+        updated_at = now();
+
+  insert into public.visitor_profile_security (
+    visitor_id,
+    ip_address,
+    user_agent,
+    updated_at
+  )
+  values (
+    p_visitor_id,
+    p_ip_address,
+    p_user_agent,
+    now()
+  )
+  on conflict (visitor_id) do update
+    set ip_address = excluded.ip_address,
+        user_agent = excluded.user_agent,
+        updated_at = excluded.updated_at;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.upsert_visitor_profile(
+  uuid, text, text, boolean, text, text, inet, text
+) from public, anon, authenticated;
+grant execute on function public.upsert_visitor_profile(
+  uuid, text, text, boolean, text, text, inet, text
+) to service_role;
+
+create or replace function public.update_visitor_profile_display(
+  p_visitor_id uuid,
+  p_display_name text,
+  p_username text,
+  p_show_name boolean
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_updated boolean;
+begin
+  update public.visitor_profiles
+  set display_name = p_display_name,
+      username = p_username,
+      show_name = p_show_name,
+      updated_at = now()
+  where visitor_id = p_visitor_id
+  returning true into v_updated;
+
+  return coalesce(v_updated, false);
+end;
+$$;
+
+revoke all on function public.update_visitor_profile_display(
+  uuid, text, text, boolean
+) from public, anon, authenticated;
+grant execute on function public.update_visitor_profile_display(
+  uuid, text, text, boolean
+) to service_role;
+
+notify pgrst, 'reload schema';

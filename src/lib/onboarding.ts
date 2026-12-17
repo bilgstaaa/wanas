@@ -1,0 +1,171 @@
+export const ONBOARDING_STORAGE_KEY = "wanas.onboarding.v1";
+export const VISITOR_ID_STORAGE_KEY = "wanas.visitor-id.v1";
+export const ONBOARDING_COOKIE = "wanas-onboarding-complete";
+export const ONBOARDING_MINIMUM_AGE = 16;
+export const LEGACY_ONBOARDING_MAXIMUM_AGE = 120;
+export const ONBOARDING_USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,24}$/;
+
+export const ONBOARDING_AGE_RANGES = [
+  { value: "16-21", minimum: 16, maximum: 21 },
+  { value: "22-28", minimum: 22, maximum: 28 },
+  { value: "29-39", minimum: 29, maximum: 39 },
+  { value: "40-49", minimum: 40, maximum: 49 },
+  { value: "50-60", minimum: 50, maximum: 60 },
+] as const;
+
+export type OnboardingAgeRange =
+  (typeof ONBOARDING_AGE_RANGES)[number]["value"];
+
+export type OnboardingProfile = {
+  version: 1;
+  completed: true;
+  visitorId?: string;
+  gender: "boy" | "girl";
+  age: number | OnboardingAgeRange;
+  showName: boolean;
+  displayName: string | null;
+  username: string | null;
+  termsAcceptedAt: string;
+  completedAt: string;
+};
+
+export type OnboardingSaveResult = {
+  profileSaved: boolean;
+  completionSaved: boolean;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOnboardingAgeRange(value: unknown): value is OnboardingAgeRange {
+  return ONBOARDING_AGE_RANGES.some((range) => range.value === value);
+}
+
+function isOnboardingProfile(value: unknown): value is OnboardingProfile {
+  if (!isRecord(value)) return false;
+
+  const hasValidName =
+    value.showName === false ||
+    (typeof value.displayName === "string" &&
+      value.displayName.trim().length >= 2 &&
+      value.displayName.trim().length <= 40 &&
+      typeof value.username === "string" &&
+      ONBOARDING_USERNAME_PATTERN.test(value.username));
+  const hasValidAge =
+    isOnboardingAgeRange(value.age) ||
+    (typeof value.age === "number" &&
+      Number.isInteger(value.age) &&
+      value.age >= ONBOARDING_MINIMUM_AGE &&
+      value.age <= LEGACY_ONBOARDING_MAXIMUM_AGE);
+
+  return (
+    value.version === 1 &&
+    value.completed === true &&
+    (value.visitorId === undefined ||
+      (typeof value.visitorId === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          value.visitorId,
+        ))) &&
+    (value.gender === "boy" || value.gender === "girl") &&
+    hasValidAge &&
+    typeof value.showName === "boolean" &&
+    hasValidName &&
+    typeof value.termsAcceptedAt === "string" &&
+    typeof value.completedAt === "string"
+  );
+}
+
+export function getOrCreateVisitorId(): string {
+  try {
+    const storedId = window.localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+    if (
+      storedId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        storedId,
+      )
+    ) {
+      return storedId;
+    }
+  } catch {
+    // Continue with an in-memory identifier when local storage is unavailable.
+  }
+
+  let visitorId: string;
+  if (typeof window.crypto.randomUUID === "function") {
+    visitorId = window.crypto.randomUUID();
+  } else {
+    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    visitorId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  try {
+    window.localStorage.setItem(VISITOR_ID_STORAGE_KEY, visitorId);
+  } catch {
+    // The local profile remains usable even if this identifier cannot persist.
+  }
+  return visitorId;
+}
+
+export function readOnboardingProfile(): OnboardingProfile | null {
+  try {
+    const storedProfile = window.localStorage.getItem(ONBOARDING_STORAGE_KEY);
+    if (!storedProfile) return null;
+
+    const parsed: unknown = JSON.parse(storedProfile);
+    return isOnboardingProfile(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasCompletedOnboarding(): boolean {
+  if (readOnboardingProfile()) return true;
+
+  try {
+    return document.cookie
+      .split(";")
+      .some((cookie) => cookie.trim() === `${ONBOARDING_COOKIE}=1`);
+  } catch {
+    return false;
+  }
+}
+
+export function saveOnboardingProfile(
+  profile: OnboardingProfile,
+): OnboardingSaveResult {
+  let profileSaved = false;
+  let cookieSaved = false;
+
+  try {
+    window.localStorage.setItem(
+      ONBOARDING_STORAGE_KEY,
+      JSON.stringify(profile),
+    );
+    profileSaved = true;
+  } catch {
+    profileSaved = false;
+  }
+
+  if (profileSaved || !profile.showName) {
+    try {
+      const secureAttribute =
+        window.location.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `${ONBOARDING_COOKIE}=1; Path=/; Max-Age=31536000; SameSite=Lax${secureAttribute}`;
+      cookieSaved = document.cookie
+        .split(";")
+        .some((cookie) => cookie.trim() === `${ONBOARDING_COOKIE}=1`);
+    } catch {
+      cookieSaved = false;
+    }
+  }
+
+  return {
+    profileSaved,
+    completionSaved: profileSaved || cookieSaved,
+  };
+}

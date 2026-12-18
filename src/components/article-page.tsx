@@ -18,10 +18,25 @@ import styles from "./article-page.module.css";
 
 type ArticlePageProps = {
   locale: Locale;
+  preferredLanguage?: string;
+  preferredCountry?: string;
 };
 
-export default function ArticlePage({ locale }: ArticlePageProps) {
+export default function ArticlePage({
+  locale,
+  preferredLanguage,
+  preferredCountry,
+}: ArticlePageProps) {
   const content = mobileChatArticle[locale];
+  const startSearchParams = new URLSearchParams({
+    start: "1",
+    language: preferredLanguage ?? locale,
+  });
+  if (preferredCountry) startSearchParams.set("country", preferredCountry);
+  const startChatHref = localizedPath(
+    locale,
+    `/?${startSearchParams.toString()}`,
+  );
   const renderSection = (
     section: MobileChatArticleContent["sections"][number],
     index: number,
@@ -151,7 +166,7 @@ export default function ArticlePage({ locale }: ArticlePageProps) {
           <div className={styles.actions}>
             <Link
               className={styles.startLink}
-              href={localizedPath(locale, "/#match-card")}
+              href={startChatHref}
             >
               <MessageCircle size={17} aria-hidden="true" />
               {content.startChat}

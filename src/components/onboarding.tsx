@@ -606,11 +606,11 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                     onClick={goBack}
                     disabled={isTransitioning}
                   >
-                    {locale === "ar" ? (
-                      <ArrowRight size={17} aria-hidden="true" />
-                    ) : (
-                      <ArrowLeft size={17} aria-hidden="true" />
-                    )}
+                    <ArrowRight
+                      size={17}
+                      className={styles.directionalArrow}
+                      aria-hidden="true"
+                    />
                     {t("السابق")}
                   </button>
                 )}
@@ -621,11 +621,11 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                     disabled={isTransitioning}
                   >
                     {t(step === 3 ? "موافق، متابعة" : "متابعة")}
-                    {locale === "ar" ? (
-                      <ArrowLeft size={17} aria-hidden="true" />
-                    ) : (
-                      <ArrowRight size={17} aria-hidden="true" />
-                    )}
+                    <ArrowLeft
+                      size={17}
+                      className={styles.directionalArrow}
+                      aria-hidden="true"
+                    />
                   </button>
                 )}
               </div>
@@ -683,11 +683,11 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                   onClick={complete}
                 >
                   {t("ابدأ الآن")}
-                  {locale === "ar" ? (
-                    <ArrowLeft size={17} aria-hidden="true" />
-                  ) : (
-                    <ArrowRight size={17} aria-hidden="true" />
-                  )}
+                  <ArrowLeft
+                    size={17}
+                    className={styles.directionalArrow}
+                    aria-hidden="true"
+                  />
                 </button>
               )}
             </div>

@@ -3,6 +3,8 @@ import WanasApp from "@/components/wanas-app";
 import { isLocale } from "@/lib/i18n";
 import { seoAlternates, OG_LOCALE, OG_ALTERNATE_LOCALES } from "@/lib/seo";
 
+export const instant = false;
+
 export async function generateMetadata({
   params,
 }: {
@@ -41,6 +43,21 @@ export async function generateMetadata({
   };
 }
 
-export default function HomePage() {
-  return <WanasApp />;
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const query = await searchParams;
+  const initialStart =
+    query.start === "1"
+      ? {
+          language:
+            typeof query.language === "string" ? query.language : undefined,
+          country:
+            typeof query.country === "string" ? query.country : undefined,
+        }
+      : null;
+
+  return <WanasApp initialStart={initialStart} />;
 }

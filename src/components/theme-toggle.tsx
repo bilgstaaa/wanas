@@ -7,11 +7,13 @@ import { useLocale } from "@/components/locale-provider";
 
 type ThemeToggleProps = {
   className?: string;
+  onToggle?: () => void;
   showLabel?: boolean;
 };
 
 export default function ThemeToggle({
   className = "",
+  onToggle,
   showLabel = false,
 }: ThemeToggleProps) {
   const { theme, setTheme } = useTheme();
@@ -27,7 +29,10 @@ export default function ThemeToggle({
       aria-label={label}
       aria-pressed={theme === "dark"}
       className={`wanas-theme-toggle ${className}`.trim()}
-      onClick={() => setTheme(nextTheme)}
+      onClick={() => {
+        setTheme(nextTheme);
+        onToggle?.();
+      }}
       title={label}
       type="button"
     >

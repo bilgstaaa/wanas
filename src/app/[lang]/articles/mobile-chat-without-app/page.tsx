@@ -11,8 +11,11 @@ import {
   seoAlternates,
 } from "@/lib/seo";
 
+export const instant = false;
+
 type ArticleRouteProps = {
   params: Promise<{ lang: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
 export async function generateMetadata({
@@ -54,12 +57,17 @@ export async function generateMetadata({
 
 export default async function MobileChatArticleRoute({
   params,
+  searchParams,
 }: ArticleRouteProps) {
-  const { lang } = await params;
+  const [{ lang }, query] = await Promise.all([params, searchParams]);
   if (!isLocale(lang)) notFound();
 
   const article = mobileChatArticle[lang];
   const articleUrl = localizedUrl(lang, "/articles/mobile-chat-without-app");
+  const preferredLanguage =
+    typeof query.language === "string" ? query.language : undefined;
+  const preferredCountry =
+    typeof query.country === "string" ? query.country : undefined;
   const inLanguage = lang === "ar" ? "ar" : lang === "fr" ? "fr" : "en";
   const articleStructuredData = {
     "@context": "https://schema.org",
@@ -95,7 +103,11 @@ export default async function MobileChatArticleRoute({
           __html: JSON.stringify(articleStructuredData),
         }}
       />
-      <ArticlePage locale={lang} />
+      <ArticlePage
+        locale={lang}
+        preferredLanguage={preferredLanguage}
+        preferredCountry={preferredCountry}
+      />
     </>
   );
 }

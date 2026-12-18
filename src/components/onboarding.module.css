@@ -576,6 +576,10 @@
   margin-top: 24px;
 }
 
+:global(html[dir="ltr"]) .directionalArrow {
+  transform: rotate(180deg);
+}
+
 .primaryButton,
 .backButton {
   display: inline-flex;

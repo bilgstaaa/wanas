@@ -48,6 +48,30 @@ html[data-theme="dark"] {
   --surface-warning: #30291c;
 }
 
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    color-scheme: dark;
+    --bg-main: #111815;
+    --bg-surface: #18211c;
+    --bg-card: #1d2922;
+    --bg-input: #17211b;
+    --text-primary: #e9f0ea;
+    --text-secondary: #c1ccc3;
+    --text-muted: #9aa89f;
+    --border-color: rgb(225 235 227 / 15%);
+    --shadow-soft: 0 18px 48px rgb(0 0 0 / 32%);
+    --accent: #80bd98;
+    --accent-hover: #9bd1ae;
+    --accent-contrast: #102019;
+    --danger: #f09483;
+    --success: #84d3a0;
+    --warning: #e8c77e;
+    --surface-danger: #321f1d;
+    --surface-success: #1d3025;
+    --surface-warning: #30291c;
+  }
+}
+
 @theme inline {
   --color-wanas-green: var(--wanas-green);
   --color-wanas-sand: var(--wanas-sand);

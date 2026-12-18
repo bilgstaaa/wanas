@@ -49,16 +49,33 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useLocale } from "@/components/locale-provider";
 import type { ChatMessage, ChatRoom, Database } from "@/lib/database.types";
 import {
+  fallbackArticleCoverImage,
+  getArticleCoverImage,
+} from "@/lib/article-content";
+import {
   getOrCreateVisitorId,
   hasCompletedOnboarding,
   ONBOARDING_USERNAME_PATTERN,
   readOnboardingProfile,
   saveOnboardingProfile,
+  clearOnboardingDraft,
   type OnboardingProfile,
 } from "@/lib/onboarding";
+import {
+  COUNTRY_OPTIONS,
+  LANGUAGES,
+  getBrowserMatchCountry,
+  getCountryByCode,
+  getCountryLabel,
+  isMatchCountry,
+  readMatchCountry,
+  saveMatchCountry,
+  type MatchCountry,
+} from "@/lib/match-preferences";
 import { useLocalPassport } from "@/lib/use-local-passport";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import DotMatrixGlobe from "./dot-matrix-globe";
+import CountryPicker from "./country-picker";
 import LocaleSwitcher from "./locale-switcher";
 import Onboarding from "./onboarding";
 import PassportPanel from "./passport-panel";
@@ -67,39 +84,6 @@ import ThemeToggle from "./theme-toggle";
 import onboardingStyles from "./onboarding.module.css";
 import styles from "./wanas-app.module.css";
 
-const LANGUAGES = [
-  { value: "ar", label: "العربية" },
-  { value: "en", label: "English" },
-  { value: "fr", label: "Français" },
-  { value: "tr", label: "Türkçe" },
-];
-const COUNTRIES = [
-  { value: "", label: "الكل — بدون تفضيل" },
-  { value: "EG", label: "مصر" },
-  { value: "SA", label: "السعودية" },
-  { value: "AE", label: "الإمارات" },
-  { value: "JO", label: "الأردن" },
-  { value: "MA", label: "المغرب" },
-  { value: "KW", label: "الكويت" },
-  { value: "QA", label: "قطر" },
-  { value: "TN", label: "تونس" },
-  { value: "LB", label: "لبنان" },
-];
-
-const COUNTRY_FLAGS: Record<
-  string,
-  { label: string; colors: [string, string, string] }
-> = {
-  EG: { label: "مصر", colors: ["#d74a43", "#f5f0e6", "#252d29"] },
-  SA: { label: "السعودية", colors: ["#173d35", "#173d35", "#173d35"] },
-  AE: { label: "الإمارات", colors: ["#d74a43", "#173d35", "#f5f0e6"] },
-  JO: { label: "الأردن", colors: ["#252d29", "#f5f0e6", "#173d35"] },
-  MA: { label: "المغرب", colors: ["#b94c43", "#b94c43", "#173d35"] },
-  KW: { label: "الكويت", colors: ["#173d35", "#f5f0e6", "#d74a43"] },
-  QA: { label: "قطر", colors: ["#81354a", "#81354a", "#f5f0e6"] },
-  TN: { label: "تونس", colors: ["#d74a43", "#d74a43", "#f5f0e6"] },
-  LB: { label: "لبنان", colors: ["#d74a43", "#f5f0e6", "#d74a43"] },
-};
 type UserWarning = Database["public"]["Tables"]["user_warnings"]["Row"];
 
 async function checkIpBeforeMatch(
@@ -150,83 +134,23 @@ function CountryFlag({
 }) {
   const { t } = useLocale();
   if (!code) return null;
-  const flag = COUNTRY_FLAGS[code];
-  if (!flag) return null;
+  const country = getCountryByCode(code);
+  if (!country) return null;
 
   return (
     <span
       className={styles.countryFlag}
       role={decorative ? undefined : "img"}
       aria-label={
-        decorative ? undefined : t("علم {country}").replace("{country}", t(flag.label))
+        decorative
+          ? undefined
+          : t("علم {country}").replace("{country}", t(country.label))
       }
       aria-hidden={decorative || undefined}
-      title={decorative ? undefined : t(flag.label)}
+      title={decorative ? undefined : t(country.label)}
+      dir="ltr"
     >
-      {code === "EG" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="6.67" fill="#d74a43" />
-          <rect y="6.67" width="30" height="6.66" fill="#f5f0e6" />
-          <rect y="13.33" width="30" height="6.67" fill="#252d29" />
-        </svg>
-      )}
-      {code === "SA" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="20" fill="#173d35" />
-          <path d="M8 12h14M10 8h10" stroke="#f5f0e6" strokeWidth="1.2" />
-        </svg>
-      )}
-      {code === "AE" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="20" fill="#f5f0e6" />
-          <rect width="30" height="6.67" fill="#00732f" />
-          <rect y="13.33" width="30" height="6.67" fill="#111" />
-          <rect width="7.5" height="20" fill="#ff0000" />
-        </svg>
-      )}
-      {code === "JO" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="6.67" fill="#252d29" />
-          <rect y="6.67" width="30" height="6.66" fill="#f5f0e6" />
-          <rect y="13.33" width="30" height="6.67" fill="#173d35" />
-          <path d="M0 0l11 10L0 20z" fill="#b94c43" />
-        </svg>
-      )}
-      {code === "MA" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="20" fill="#b94c43" />
-          <path d="M15 5l1.7 4.2H21l-3.4 2.5 1.3 4.1L15 13.2l-3.9 2.6 1.3-4.1L9 9.2h4.3z" fill="none" stroke="#173d35" strokeWidth=".8" />
-        </svg>
-      )}
-      {code === "KW" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="6.67" fill="#173d35" />
-          <rect y="6.67" width="30" height="6.66" fill="#f5f0e6" />
-          <rect y="13.33" width="30" height="6.67" fill="#d74a43" />
-          <path d="M0 0l8.5 6.67v6.66L0 20z" fill="#252d29" />
-        </svg>
-      )}
-      {code === "QA" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="20" fill="#81354a" />
-          <path d="M0 0h10l2 2-2 2 2 2-2 2 2 2-2 2 2 2-2 2 2 2H0z" fill="#f5f0e6" />
-        </svg>
-      )}
-      {code === "TN" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="20" fill="#d74a43" />
-          <circle cx="15" cy="10" r="5" fill="#f5f0e6" />
-          <circle cx="16" cy="10" r="3.2" fill="#d74a43" />
-        </svg>
-      )}
-      {code === "LB" && (
-        <svg viewBox="0 0 30 20" aria-hidden="true">
-          <rect width="30" height="5" fill="#d74a43" />
-          <rect y="5" width="30" height="10" fill="#f5f0e6" />
-          <rect y="15" width="30" height="5" fill="#d74a43" />
-          <path d="M15 6l-2.2 4 1.2.7-1.7 2.8h5.4l-1.7-2.8 1.2-.7z" fill="#173d35" />
-        </svg>
-      )}
+      {country.flag}
     </span>
   );
 }
@@ -284,20 +208,11 @@ function LanguageMark({ code }: { code: string }) {
   );
 }
 
-function PreferenceMark({
-  kind,
-  value,
-}: {
-  kind: "language" | "country";
-  value: string;
-}) {
-  if (kind === "language") return <LanguageMark code={value} />;
-  if (!value) return <Globe size={16} aria-hidden="true" />;
-  return <CountryFlag code={value} decorative />;
+function PreferenceMark({ value }: { value: string }) {
+  return <LanguageMark code={value} />;
 }
 
 function PreferenceDropdown({
-  kind,
   id,
   labelledBy,
   items,
@@ -305,7 +220,6 @@ function PreferenceDropdown({
   onChange,
   disabled,
 }: {
-  kind: "language" | "country";
   id: string;
   labelledBy: string;
   items: readonly { value: string; label: string }[];
@@ -475,7 +389,7 @@ function PreferenceDropdown({
         onKeyDown={handleKeyDown}
       >
         <span className={styles.selectValue}>
-          <PreferenceMark kind={kind} value={selectedItem?.value ?? ""} />
+          <PreferenceMark value={selectedItem?.value ?? ""} />
           <span className={styles.selectItemLabel}>{selectedItem?.label}</span>
         </span>
       </button>
@@ -510,7 +424,7 @@ function PreferenceDropdown({
                 onClick={() => selectItem(index)}
               >
                 <span className={styles.selectItemContent}>
-                  <PreferenceMark kind={kind} value={item.value} />
+                <PreferenceMark value={item.value} />
                   <span className={styles.selectItemLabel}>{item.label}</span>
                 </span>
                 {item.value === value && (
@@ -940,19 +854,27 @@ function WanasExperience({
   onboardingProfile,
   onUpdateProfile,
   onRestartOnboarding,
+  animateEntry,
+  profileSyncWarning,
+  onDismissProfileSyncWarning,
   initialStart,
+  initialCountry,
 }: {
   onboardingProfile: OnboardingProfile | null;
   onUpdateProfile: (profile: OnboardingProfile) => boolean;
   onRestartOnboarding: () => void;
+  animateEntry: boolean;
+  profileSyncWarning: boolean;
+  onDismissProfileSyncWarning: () => void;
   initialStart: MatchStartRequest | null;
+  initialCountry: MatchCountry | null;
 }) {
   const { locale, t, path } = useLocale();
   const languageOptions = LANGUAGES.map((item) => ({
     ...item,
     label: t(item.label),
   }));
-  const countryOptions = COUNTRIES.map((item) => ({
+  const countryOptions = COUNTRY_OPTIONS.map((item) => ({
     ...item,
     label: t(item.label),
   }));
@@ -976,15 +898,21 @@ function WanasExperience({
   const [room, setRoom] = useState<ChatRoom | null>(null);
   const [peerUserId, setPeerUserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [language, setLanguage] = useState(
+  const [language, setLanguage] = useState<string>(
     () =>
       LANGUAGES.find((option) => option.value === initialStart?.language)
         ?.value ?? locale,
   );
-  const [country, setCountry] = useState(
-    () =>
-      COUNTRIES.find((option) => option.value === initialStart?.country)
-        ?.value ?? "",
+  const [country, setCountry] = useState<MatchCountry>(
+    () => {
+      if (isMatchCountry(initialStart?.country)) return initialStart.country;
+      return (
+        readMatchCountry() ??
+        initialCountry ??
+        getBrowserMatchCountry() ??
+        ""
+      );
+    },
   );
   const [selectedOpeningPrompt, setSelectedOpeningPrompt] = useState("");
   const [chatPromptsOpen, setChatPromptsOpen] = useState(true);
@@ -1264,10 +1192,7 @@ function WanasExperience({
         : undefined;
       const selectedPartnerCountry =
         typeof partnerPresence?.country === "string" &&
-        Object.prototype.hasOwnProperty.call(
-          COUNTRY_FLAGS,
-          partnerPresence.country,
-        )
+        getCountryByCode(partnerPresence.country)
           ? partnerPresence.country
           : null;
 
@@ -1376,10 +1301,22 @@ function WanasExperience({
     async function loadRuntimeStatus() {
       const { data, error } = await client.rpc("get_public_runtime_status");
       if (error) {
-        console.error("Could not load public runtime status", error);
         const fallback = await client.rpc("get_public_announcement");
         if (fallback.error) {
-          console.error("Could not load the public announcement", fallback.error);
+          console.error("Could not load public runtime status or announcement", {
+            runtimeStatus: {
+              code: error.code,
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+            },
+            announcement: {
+              code: fallback.error.code,
+              message: fallback.error.message,
+              details: fallback.error.details,
+              hint: fallback.error.hint,
+            },
+          });
           return;
         }
         if (!cancelled) {
@@ -1398,12 +1335,18 @@ function WanasExperience({
     const refreshVisibleStatus = () => {
       if (document.visibilityState === "visible") {
         void loadRuntimeStatus().catch((error: unknown) => {
-          console.error("Could not refresh public runtime status", error);
+          console.error(
+            "Could not refresh public runtime status",
+            error instanceof Error ? error.message : String(error),
+          );
         });
       }
     };
     void loadRuntimeStatus().catch((error: unknown) => {
-      console.error("Could not load public runtime status", error);
+      console.error(
+        "Could not load public runtime status",
+        error instanceof Error ? error.message : String(error),
+      );
     });
     const timer = window.setInterval(refreshVisibleStatus, 30_000);
     document.addEventListener("visibilitychange", refreshVisibleStatus);
@@ -2592,7 +2535,9 @@ function WanasExperience({
 
   return (
     <div
-      className={`${styles.appShell} ${isChatView ? styles.appShellChat : ""}`}
+      className={`${styles.appShell} ${
+        isChatView ? styles.appShellChat : ""
+      } ${animateEntry ? styles.appShellInitialEntry : ""}`}
     >
       <header className={styles.header}>
         <div className={styles.headerInner}>
@@ -2681,7 +2626,7 @@ function WanasExperience({
               {view !== "ended" && partnerCountry && (
                 <span className={styles.chatHeaderCountry}>
                   <CountryFlag code={partnerCountry} />
-                  {t(COUNTRY_FLAGS[partnerCountry]?.label ?? "دولة الطرف")}
+                  {t(getCountryLabel(partnerCountry) ?? "دولة الطرف")}
                 </span>
               )}
             </div>
@@ -2876,6 +2821,25 @@ function WanasExperience({
           </div>
         </div>
       </header>
+
+      {profileSyncWarning && (
+        <aside className={styles.profileSyncWarning} role="alert">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <p>
+            {t(
+              "تم حفظ اختياراتك محليًا، لكن تعذّر مزامنة ملف الزائر مؤقتًا.",
+            )}
+          </p>
+          <button
+            type="button"
+            className={styles.dismissButton}
+            onClick={onDismissProfileSyncWarning}
+            aria-label={t("إغلاق التنبيه")}
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
+        </aside>
+      )}
 
       {maintenanceMode && (
         <aside className={styles.maintenanceBanner} role="alert">
@@ -3360,7 +3324,7 @@ function WanasExperience({
                       {view === "searching"
                         ? t("جارٍ البحث عن شريك...")
                         : partnerCountry
-                          ? t("تم الاتصال بشريك يفضّل {country}").replace("{country}", t(COUNTRY_FLAGS[partnerCountry]?.label ?? "هذه الدولة"))
+                          ? t("تم الاتصال بشريك يفضّل {country}").replace("{country}", t(getCountryLabel(partnerCountry) ?? "هذه الدولة"))
                           : t("عثرنا على شريك.. جارٍ فتح المحادثة")}
                     </span>
                   </div>
@@ -3404,7 +3368,7 @@ function WanasExperience({
                   <span className={styles.cardEyebrow}>{t("تم العثور على شريك")}</span>
                   <h2>
                     {partnerCountry
-                      ? t("شريك يفضّل {country}").replace("{country}", t(COUNTRY_FLAGS[partnerCountry]?.label ?? "دولتك المفضلة"))
+                      ? t("شريك يفضّل {country}").replace("{country}", t(getCountryLabel(partnerCountry) ?? "دولتك المفضلة"))
                       : t("عثرنا على شريك")}
                   </h2>
                   <p>{t("نجهّز مساحة هادئة لتبدأ المحادثة.")}</p>
@@ -3531,7 +3495,6 @@ function WanasExperience({
                         {t("لغة المحادثة")}
                       </label>
                       <PreferenceDropdown
-                        kind="language"
                         id="preferred-language"
                         labelledBy="preferred-language-label"
                         items={languageOptions}
@@ -3550,13 +3513,21 @@ function WanasExperience({
                         {t("الدولة")}
                         <small>{t("اختياري")}</small>
                       </label>
-                      <PreferenceDropdown
-                        kind="country"
+                      <CountryPicker
                         id="preferred-country"
                         labelledBy="preferred-country-label"
-                        items={countryOptions}
                         value={country}
-                        onChange={setCountry}
+                        onChange={(value) => {
+                          if (!isMatchCountry(value)) {
+                            console.error(
+                              "Could not save an unsupported country preference",
+                            );
+                            return;
+                          }
+
+                          setCountry(value);
+                          saveMatchCountry(value);
+                        }}
                         disabled={booting || starting}
                       />
                     </div>
@@ -3717,10 +3688,13 @@ function WanasExperience({
               >
                 <span className={styles.featuredArticleImage}>
                   <Image
-                    src="/images/articles/wanas-app-or-website-cover.png"
+                    src={getArticleCoverImage(locale)}
                     alt={t("غلاف مقال وَنَس: دردش من متصفح هاتفك بدون تنزيل تطبيق.")}
                     fill
                     sizes="(max-width: 760px) calc(100vw - 32px), 580px"
+                    onError={(event) =>
+                      fallbackArticleCoverImage(event.currentTarget, locale)
+                    }
                   />
                 </span>
                 <span className={styles.featuredArticleContent}>
@@ -4024,8 +3998,10 @@ function WanasExperience({
 
 export default function WanasApp({
   initialStart,
+  initialCountry,
 }: {
   initialStart: MatchStartRequest | null;
+  initialCountry: MatchCountry | null;
 }) {
   const { t } = useLocale();
   const [onboardingState, setOnboardingState] = useState<
@@ -4033,6 +4009,7 @@ export default function WanasApp({
   >("checking");
   const [onboardingProfile, setOnboardingProfile] =
     useState<OnboardingProfile | null>(null);
+  const [animateInitialEntry, setAnimateInitialEntry] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [profileSyncWarning, setProfileSyncWarning] = useState(false);
 
@@ -4057,11 +4034,13 @@ export default function WanasApp({
       visitorId: getOrCreateVisitorId(),
     };
     const saveResult = saveOnboardingProfile(profileWithVisitorId);
+    if (saveResult.completionSaved) clearOnboardingDraft();
     setOnboardingProfile(profileWithVisitorId);
     setStorageWarning(
       !saveResult.completionSaved ||
         (profile.showName && !saveResult.profileSaved),
     );
+    setAnimateInitialEntry(true);
     setOnboardingState("ready");
     void fetch("/api/onboarding", {
       method: "POST",
@@ -4080,7 +4059,8 @@ export default function WanasApp({
         if (!response.ok) throw new Error("Visitor profile sync failed.");
         setProfileSyncWarning(false);
       })
-      .catch(() => {
+      .catch((syncError: unknown) => {
+        console.error("Could not sync visitor profile", syncError);
         setProfileSyncWarning(true);
       });
   }, []);
@@ -4108,7 +4088,12 @@ export default function WanasApp({
   }
 
   if (onboardingState === "onboarding") {
-    return <Onboarding onComplete={completeOnboarding} />;
+    return (
+      <Onboarding
+        onComplete={completeOnboarding}
+        initialCountry={initialCountry}
+      />
+    );
   }
 
   return (
@@ -4117,22 +4102,16 @@ export default function WanasApp({
         onboardingProfile={onboardingProfile}
         onUpdateProfile={updateOnboardingProfile}
         onRestartOnboarding={restartOnboarding}
+        animateEntry={animateInitialEntry}
+        profileSyncWarning={profileSyncWarning}
+        onDismissProfileSyncWarning={() => setProfileSyncWarning(false)}
         initialStart={initialStart}
+        initialCountry={initialCountry}
       />
       {storageWarning && (
         <p className={onboardingStyles.storageWarning} role="alert">
           {t(
             "تعذّر حفظ إعداداتك على هذا الجهاز. قد تظهر شاشة التهيئة مجددًا بعد تحديث الصفحة.",
-          )}
-        </p>
-      )}
-      {profileSyncWarning && (
-        <p
-          className={`${onboardingStyles.storageWarning} ${onboardingStyles.profileSyncWarning}`}
-          role="status"
-        >
-          {t(
-            "تم حفظ اختياراتك محليًا، لكن تعذّر مزامنة ملف الزائر مؤقتًا.",
           )}
         </p>
       )}

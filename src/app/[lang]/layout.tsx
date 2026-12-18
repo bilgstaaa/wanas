@@ -19,6 +19,7 @@ import {
   OG_LOCALE,
   seoAlternates,
 } from "@/lib/seo";
+import { getArticleCoverImage } from "@/lib/article-content";
 
 // The server reads the theme cookie before rendering the root HTML.
 export const instant = false;
@@ -37,6 +38,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { lang } = await params;
   const locale = isLocale(lang) ? lang : "ar";
+  const coverImage = getArticleCoverImage(locale);
   const titles: Record<typeof locale, string> = {
     ar: "وَنَس | دردشة عشوائية آمنة",
     en: "WANAS | Safe random conversations",
@@ -65,7 +67,7 @@ export async function generateMetadata({
       description: descriptions[locale],
       images: [
         {
-          url: "/images/articles/wanas-app-or-website-cover.png",
+          url: coverImage,
           width: 1344,
           height: 756,
           alt: descriptions[locale],
@@ -76,7 +78,7 @@ export async function generateMetadata({
       card: "summary_large_image",
       title: titles[locale],
       description: descriptions[locale],
-      images: ["/images/articles/wanas-app-or-website-cover.png"],
+      images: [coverImage],
     },
     robots: {
       index: true,
@@ -153,7 +155,7 @@ export default async function LocaleRootLayout({
     <html
       lang={lang}
       dir={getDirection(lang)}
-      data-theme={initialTheme ?? "light"}
+      data-theme={initialTheme ?? undefined}
       suppressHydrationWarning
       className={`${arabicFont.variable} h-full antialiased`}
     >

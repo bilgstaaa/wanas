@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ArticlePage from "@/components/article-page";
-import { mobileChatArticle } from "@/lib/article-content";
+import {
+  getArticleCoverImage,
+  mobileChatArticle,
+} from "@/lib/article-content";
 import { isLocale } from "@/lib/locale";
 import {
   getSiteUrl,
@@ -24,6 +27,7 @@ export async function generateMetadata({
   const { lang } = await params;
   const locale = isLocale(lang) ? lang : "ar";
   const article = mobileChatArticle[locale];
+  const coverImage = getArticleCoverImage(locale);
 
   return {
     title: `${article.title} | وَنَس`,
@@ -39,7 +43,7 @@ export async function generateMetadata({
       publishedTime: "2026-12-17T00:00:00.000Z",
       images: [
         {
-          url: "/images/articles/wanas-app-or-website-cover.png",
+          url: coverImage,
           width: 1344,
           height: 756,
           alt: article.imageAlt,
@@ -50,7 +54,7 @@ export async function generateMetadata({
       card: "summary_large_image",
       title: article.title,
       description: article.summary,
-      images: ["/images/articles/wanas-app-or-website-cover.png"],
+      images: [coverImage],
     },
   };
 }
@@ -63,6 +67,7 @@ export default async function MobileChatArticleRoute({
   if (!isLocale(lang)) notFound();
 
   const article = mobileChatArticle[lang];
+  const coverImage = getArticleCoverImage(lang);
   const articleUrl = localizedUrl(lang, "/articles/mobile-chat-without-app");
   const preferredLanguage =
     typeof query.language === "string" ? query.language : undefined;
@@ -89,7 +94,7 @@ export default async function MobileChatArticleRoute({
     },
     mainEntityOfPage: articleUrl,
     image: [
-      `${getSiteUrl()}/images/articles/wanas-app-or-website-cover.png`,
+      `${getSiteUrl()}${coverImage}`,
       `${getSiteUrl()}/images/articles/wanas-mobile-steps.png`,
       `${getSiteUrl()}/images/articles/wanas-key-features.png`,
     ],

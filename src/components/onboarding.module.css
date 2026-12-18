@@ -43,6 +43,88 @@
   margin: auto;
 }
 
+.screenEntering .shell {
+  pointer-events: none;
+  animation: onboardingDeparture 1250ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+
+.entryTransition {
+  position: fixed;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 47%, rgb(226 197 141 / 17%), transparent 15rem),
+    radial-gradient(circle at 50% 53%, rgb(23 61 53 / 74%), #0b1c17 72%);
+  animation: entryCurtain 1450ms ease-out both;
+  pointer-events: none;
+}
+
+.entryPortal {
+  position: relative;
+  display: flex;
+  min-width: 68px;
+  height: 68px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 1px solid rgb(226 197 141 / 68%);
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgb(255 250 241 / 16%), rgb(23 61 53 / 48%));
+  box-shadow:
+    0 0 35px rgb(226 197 141 / 28%),
+    inset 0 0 24px rgb(226 197 141 / 10%);
+  color: #f3d9a8;
+  animation: entrySeal 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.entryLogoImage {
+  display: block;
+  width: 48px;
+  height: 48px;
+}
+
+.entryLogoText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1;
+  text-align: start;
+}
+
+.entryLogoText strong {
+  color: #f5f0e6;
+  font-size: 19px;
+  font-weight: 750;
+}
+
+.entryLogoText span {
+  color: #e2c58d;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+}
+
+.entryPortal::before,
+.entryPortal::after {
+  position: absolute;
+  inset: -14px;
+  border: 1px solid rgb(226 197 141 / 50%);
+  border-radius: 30px;
+  content: "";
+  animation: entryRing 1250ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.entryPortal::after {
+  inset: -27px;
+  border-color: rgb(245 240 230 / 26%);
+  border-radius: 38px;
+  animation-delay: 110ms;
+}
+
 .topBar {
   display: flex;
   align-items: center;
@@ -196,6 +278,13 @@
   color: var(--text-secondary);
   font-size: 14px;
   line-height: 1.85;
+}
+
+.localeCountryFields {
+  display: grid;
+  max-width: 380px;
+  gap: 14px;
+  margin-inline: auto;
 }
 
 .choices {
@@ -531,6 +620,84 @@
   background: var(--bg-surface);
 }
 
+.finalOptions {
+  display: grid;
+  width: 100%;
+  gap: 13px;
+  margin-top: 21px;
+}
+
+.finalOptionsTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: 750;
+}
+
+.finalOptionsDescription {
+  margin: -7px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.themeChoices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.themeChoiceList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.themeChoice {
+  display: flex;
+  min-width: 0;
+  min-height: 58px;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.themeChoice input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.themeChoice svg {
+  flex: 0 0 auto;
+  color: var(--warning);
+}
+
+.themeChoiceSelected {
+  border-color: var(--accent);
+  background: var(--surface-success);
+  color: var(--text-primary);
+}
+
+.themeChoice:focus-within {
+  outline: 2px solid var(--warning);
+  outline-offset: 3px;
+}
+
 .agreement {
   display: flex;
   align-items: flex-start;
@@ -684,6 +851,19 @@
   margin-top: 24px;
 }
 
+.finalActions {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.finalActions > .primaryButton {
+  margin: 0;
+}
+
 .footerNote {
   display: flex;
   align-items: center;
@@ -738,10 +918,6 @@
   line-height: 1.6;
 }
 
-.profileSyncWarning {
-  top: calc(max(16px, env(safe-area-inset-top)) + 68px);
-}
-
 @keyframes stepEnter {
   from {
     opacity: 0;
@@ -790,6 +966,54 @@
   }
 }
 
+@keyframes onboardingDeparture {
+  to {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(-10px) scale(1.055);
+  }
+}
+
+@keyframes entryCurtain {
+  0% {
+    opacity: 0;
+  }
+
+  24%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes entrySeal {
+  from {
+    opacity: 0;
+    transform: scale(0.45) rotate(-18deg);
+  }
+
+  55% {
+    opacity: 1;
+    transform: scale(1.13) rotate(4deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes entryRing {
+  from {
+    opacity: 0.75;
+    transform: scale(0.58);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
 @media (max-width: 480px) {
   .screen {
     padding-inline: 12px;
@@ -829,6 +1053,12 @@
   .cinematic {
     min-height: 280px;
   }
+
+  .themeChoice {
+    gap: 7px;
+    padding-inline: 9px;
+    font-size: 12px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -844,12 +1074,18 @@
   .nameFields,
   .cinematicMessage,
   .cinematic,
-  .finalIcon {
+  .finalIcon,
+  .screenEntering .shell,
+  .entryTransition,
+  .entryPortal,
+  .entryPortal::before,
+  .entryPortal::after {
     animation: none;
   }
 
   .genderChoice,
-  .ageChoice {
+  .ageChoice,
+  .themeChoice {
     transition: none;
   }
 }

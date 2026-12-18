@@ -12,6 +12,40 @@
   color: var(--wanas-charcoal);
 }
 
+.appShellInitialEntry .header {
+  animation: siteHeaderReveal 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.appShellInitialEntry .lobbyGrid {
+  animation: siteWorldReveal 1050ms 90ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes siteHeaderReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes siteWorldReveal {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(26px) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
 .header {
   position: relative;
   z-index: 1;
@@ -227,6 +261,34 @@
 
 .headerThemeToggle {
   flex: 0 0 auto;
+}
+
+.profileSyncWarning {
+  display: flex;
+  width: min(1120px, calc(100% - 32px));
+  align-items: center;
+  gap: 11px;
+  margin: 14px auto 0;
+  padding: 12px 15px;
+  border: 1px solid rgb(169 135 78 / 45%);
+  border-radius: 14px;
+  background: #fff8e9;
+  color: #705426;
+  box-shadow: 0 8px 22px rgb(23 61 53 / 8%);
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.profileSyncWarning > svg {
+  flex: 0 0 auto;
+  color: #a9874e;
+}
+
+.profileSyncWarning p {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .feedbackWrap {
@@ -1591,12 +1653,7 @@
 }
 
 .featuredArticleImage img {
-  object-fit: cover;
-  transition: transform 300ms ease;
-}
-
-.featuredArticleCard:hover .featuredArticleImage img {
-  transform: scale(1.025);
+  object-fit: contain;
 }
 
 .featuredArticleContent {
@@ -2305,7 +2362,6 @@
   gap: 7px;
 }
 
-.countryFlag,
 .languageMark {
   display: inline-flex;
   width: 23px;
@@ -2317,6 +2373,20 @@
   box-shadow:
     0 2px 5px rgb(37 45 41 / 10%),
     inset 0 0 0 1px rgb(255 255 255 / 20%);
+  direction: ltr;
+}
+
+.countryFlag {
+  display: inline-flex;
+  width: 25px;
+  height: 22px;
+  flex: 0 0 25px;
+  align-items: center;
+  justify-content: center;
+  font-family:
+    "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 19px;
+  line-height: 1;
   direction: ltr;
 }
 
@@ -4001,6 +4071,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .appShellInitialEntry .header,
+  .appShellInitialEntry .lobbyGrid {
+    animation: none;
+  }
+
   .spin,
   .typingDots i,
   .searchProgress span,

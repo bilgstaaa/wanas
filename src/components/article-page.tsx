@@ -1,3 +1,5 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -10,6 +12,8 @@ import {
 } from "lucide-react";
 import LocaleSwitcher from "@/components/locale-switcher";
 import {
+  fallbackArticleCoverImage,
+  getArticleCoverImage,
   mobileChatArticle,
   type MobileChatArticleContent,
 } from "@/lib/article-content";
@@ -102,13 +106,16 @@ export default function ArticlePage({
 
           <figure className={styles.cover}>
             <Image
-              src="/images/articles/wanas-app-or-website-cover.png"
+              src={getArticleCoverImage(locale)}
               alt={content.imageAlt}
               width={1344}
               height={756}
               loading="eager"
               fetchPriority="high"
               sizes="(max-width: 760px) calc(100vw - 32px), 1120px"
+              onError={(event) =>
+                fallbackArticleCoverImage(event.currentTarget, locale)
+              }
             />
             <figcaption className={styles.coverCaption}>
               {content.coverCaption}

@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  matchCountryFromAcceptLanguage,
+  matchCountryFromCode,
+} from "@/lib/match-preferences";
+import {
   DEFAULT_LOCALE,
   isLocale,
   LOCALE_COOKIE,
@@ -37,16 +41,20 @@ export function proxy(request: NextRequest) {
     }
 
     const requestHeaders = new Headers(request.headers);
+    requestHeaders.delete("x-wanas-country");
     requestHeaders.set("x-wanas-locale", firstSegment);
+    const detectedCountry =
+      matchCountryFromCode(request.headers.get("x-vercel-ip-country")) ??
+      matchCountryFromCode(request.headers.get("cf-ipcountry")) ??
+      matchCountryFromAcceptLanguage(
+        request.headers.get("accept-language"),
+      );
+    if (detectedCountry) {
+      requestHeaders.set("x-wanas-country", detectedCountry);
+    }
 
     const response = NextResponse.next({
       request: { headers: requestHeaders },
-    });
-    response.cookies.set(LOCALE_COOKIE, firstSegment, {
-      maxAge: 60 * 60 * 24 * 365,
-      path: "/",
-      sameSite: "lax",
-      secure: request.nextUrl.protocol === "https:",
     });
     return response;
   }

@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from "react";
 import {
@@ -14,47 +15,125 @@ import {
   Eye,
   EyeOff,
   LockKeyhole,
+  Languages,
+  Moon,
   ShieldCheck,
   Sparkles,
+  Sun,
   UserRound,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useLocale } from "@/components/locale-provider";
 import {
   ONBOARDING_AGE_RANGES,
   ONBOARDING_USERNAME_PATTERN,
+  readOnboardingDraft,
+  saveOnboardingDraft,
+  type OnboardingDraft,
   type OnboardingProfile,
 } from "@/lib/onboarding";
-import ThemeToggle from "./theme-toggle";
+import {
+  getBrowserMatchCountry,
+  isMatchCountry,
+  readMatchCountry,
+  saveMatchCountry,
+  type MatchCountry,
+} from "@/lib/match-preferences";
+import { useTheme } from "./theme-provider";
+import CountryPicker from "./country-picker";
+import LocaleSwitcher from "./locale-switcher";
 import styles from "./onboarding.module.css";
 
 type OnboardingProps = {
   onComplete: (profile: OnboardingProfile) => void;
+  initialCountry: MatchCountry | null;
 };
 
-export default function Onboarding({ onComplete }: OnboardingProps) {
-  const { locale, path, t } = useLocale();
-  const [step, setStep] = useState(0);
-  const [gender, setGender] = useState<OnboardingProfile["gender"] | null>(
-    null,
+const subscribeToHydration = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
+export default function Onboarding({
+  onComplete,
+  initialCountry,
+}: OnboardingProps) {
+  const isHydrated = useSyncExternalStore(
+    subscribeToHydration,
+    getClientSnapshot,
+    getServerSnapshot,
   );
-  const [age, setAge] = useState<OnboardingProfile["age"] | null>(null);
-  const [showName, setShowName] = useState<boolean | null>(null);
-  const [nameDetails, setNameDetails] = useState(false);
-  const [displayName, setDisplayName] = useState("");
-  const [username, setUsername] = useState("");
-  const [termsAccepted, setTermsAccepted] = useState(false);
+  const draft = isHydrated ? readOnboardingDraft() : null;
+  const country = isHydrated
+    ? readMatchCountry() ?? getBrowserMatchCountry() ?? initialCountry ?? ""
+    : initialCountry ?? "";
+
+  return (
+    <OnboardingFlow
+      key={isHydrated ? "hydrated" : "server"}
+      onComplete={onComplete}
+      draft={draft}
+      initialCountry={country}
+      persistDraft={isHydrated}
+    />
+  );
+}
+
+function OnboardingFlow({
+  onComplete,
+  draft,
+  initialCountry,
+  persistDraft,
+}: OnboardingProps & {
+  draft: OnboardingDraft | null;
+  initialCountry: MatchCountry;
+  persistDraft: boolean;
+}) {
+  const { locale, path, t } = useLocale();
+  const { theme, setTheme } = useTheme();
+  const [step, setStep] = useState(draft?.step ?? 0);
+  const [gender, setGender] = useState<OnboardingProfile["gender"] | null>(
+    draft?.gender ?? null,
+  );
+  const [age, setAge] = useState<OnboardingProfile["age"] | null>(
+    draft?.age ?? null,
+  );
+  const [showName, setShowName] = useState<boolean | null>(
+    draft?.showName ?? null,
+  );
+  const [nameDetails, setNameDetails] = useState(draft?.nameDetails ?? false);
+  const [displayName, setDisplayName] = useState(draft?.displayName ?? "");
+  const [username, setUsername] = useState(draft?.username ?? "");
+  const [termsAccepted, setTermsAccepted] = useState(
+    draft?.termsAccepted ?? false,
+  );
+  const [country, setCountry] = useState<MatchCountry>(initialCountry);
   const [validationMessage, setValidationMessage] = useState("");
   const [cinematicIndex, setCinematicIndex] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [isEntering, setIsEntering] = useState(false);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const cinematicRef = useRef<HTMLDivElement | null>(null);
   const displayNameRef = useRef<HTMLInputElement | null>(null);
   const transitionTimer = useRef<number | null>(null);
+  const entryTimer = useRef<number | null>(null);
   const transitionInProgress = useRef(false);
+  const enteringRef = useRef(false);
 
   const normalizedUsername = username.trim().replace(/^@+/, "");
   const numberFormatter = new Intl.NumberFormat(locale);
+
+  useEffect(
+    () => () => {
+      if (transitionTimer.current !== null) {
+        window.clearTimeout(transitionTimer.current);
+      }
+      if (entryTimer.current !== null) {
+        window.clearTimeout(entryTimer.current);
+      }
+    },
+    [],
+  );
 
   const transitionPanel = useCallback((afterTransition: () => void) => {
     if (transitionInProgress.current) return;
@@ -79,11 +158,26 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   );
 
   const complete = useCallback(() => {
+    if (enteringRef.current) return;
+
     if (!gender || age === null || showName === null || !termsAccepted) {
+      if (!termsAccepted) {
+        setValidationMessage(t("وافق على الشروط والخصوصية للمتابعة."));
+      }
       return;
     }
 
-    onComplete({
+    if (
+      showName &&
+      (displayName.trim().length < 2 ||
+        displayName.trim().length > 40 ||
+        !ONBOARDING_USERNAME_PATTERN.test(normalizedUsername))
+    ) {
+      setValidationMessage(t("أكمل الاسم الظاهر واليوزر بصيغة صحيحة."));
+      return;
+    }
+
+    const profile: OnboardingProfile = {
       version: 1,
       completed: true,
       gender,
@@ -93,7 +187,20 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
       username: showName ? normalizedUsername : null,
       termsAcceptedAt: new Date().toISOString(),
       completedAt: new Date().toISOString(),
-    });
+    };
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      enteringRef.current = true;
+      onComplete(profile);
+      return;
+    }
+
+    enteringRef.current = true;
+    setIsEntering(true);
+    entryTimer.current = window.setTimeout(() => {
+      entryTimer.current = null;
+      onComplete(profile);
+    }, 1450);
   }, [
     age,
     displayName,
@@ -101,17 +208,35 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
     normalizedUsername,
     onComplete,
     showName,
+    t,
     termsAccepted,
   ]);
 
-  useEffect(
-    () => () => {
-      if (transitionTimer.current !== null) {
-        window.clearTimeout(transitionTimer.current);
-      }
-    },
-    [],
-  );
+  useEffect(() => {
+    if (!persistDraft) return;
+
+    saveOnboardingDraft({
+      version: 1,
+      step,
+      gender,
+      age,
+      showName,
+      nameDetails,
+      displayName,
+      username,
+      termsAccepted,
+    });
+  }, [
+    age,
+    displayName,
+    gender,
+    nameDetails,
+    persistDraft,
+    showName,
+    step,
+    termsAccepted,
+    username,
+  ]);
 
   useEffect(() => {
     if (step === 4) {
@@ -122,7 +247,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   }, [step]);
 
   useEffect(() => {
-    if (step === 2 && showName && nameDetails) {
+    if (step === 3 && showName && nameDetails) {
       displayNameRef.current?.focus();
     }
   }, [nameDetails, showName, step]);
@@ -146,22 +271,27 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
       () => setCinematicIndex(2),
       3000,
     );
-    const finishSequence = window.setTimeout(complete, 5200);
-
     return () => {
       window.clearTimeout(firstMessage);
       window.clearTimeout(finalMessage);
-      window.clearTimeout(finishSequence);
     };
-  }, [complete, step]);
+  }, [step]);
 
   const continueStep = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setValidationMessage("");
 
-    if (step === 2) {
+    if (step === 3) {
       if (showName === null) {
         setValidationMessage(t("اختر نعم أو متابعة كضيف."));
+        return;
+      }
+
+      if (
+        showName &&
+        !nameDetails
+      ) {
+        transitionPanel(() => setNameDetails(true));
         return;
       }
 
@@ -176,13 +306,9 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
       }
     }
 
-    if (step === 3 && !termsAccepted) {
-      setValidationMessage(t("وافق على الشروط والخصوصية للمتابعة."));
-      return;
-    }
-
     if (step === 3) {
       setCinematicIndex(0);
+      setValidationMessage("");
     }
     transitionTo(step + 1);
   };
@@ -190,7 +316,11 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   const goBack = () => {
     if (transitionInProgress.current) return;
     setValidationMessage("");
-    if (step === 2 && nameDetails) {
+    if (step === 4) {
+      transitionTo(3);
+      return;
+    }
+    if (step === 3 && nameDetails) {
       transitionPanel(() => {
         setNameDetails(false);
         setShowName(null);
@@ -200,22 +330,23 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
     setStep((current) => Math.max(0, current - 1));
   };
 
-  const currentStepTitle = nameDetails && step === 2
+  const currentStepTitle = nameDetails && step === 3
     ? "أدخل الاسم الذي تريد مشاركته"
     : [
+    "اختيار اللغة والدولة",
     "كيف نبدأ تعارفنا؟",
     "ما الفئة العمرية الأقرب إليك؟",
     "هل تريد إظهار اسمك؟",
-    "شروط الاستخدام والخصوصية",
-    "أهلًا بك في وَنَس",
+    "الخصوصية والحماية",
   ][step];
 
   return (
     <main
-      className={styles.screen}
+      className={`${styles.screen} ${isEntering ? styles.screenEntering : ""}`}
       dir={locale === "ar" ? "rtl" : "ltr"}
       lang={locale}
       aria-label={t("الشاشة الافتتاحية")}
+      aria-busy={isEntering || undefined}
     >
       <div className={styles.ambientGlow} aria-hidden="true" />
       <div className={styles.shell}>
@@ -229,7 +360,6 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
               <span>WANAS</span>
             </span>
           </div>
-          <ThemeToggle />
         </header>
 
         <section className={styles.card} aria-labelledby="onboarding-title">
@@ -258,16 +388,18 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
             <form noValidate onSubmit={continueStep}>
               <div
                 className={`${styles.stepPanel} ${
-                  step === 0 ? styles.genderStep : ""
+                  step === 1 ? styles.genderStep : ""
                 } ${isTransitioning ? styles.stepPanelExiting : ""}`}
                 key={`${step}-${nameDetails ? "name" : "choice"}`}
               >
                 <span className={styles.stepIcon} aria-hidden="true">
                   {step === 0 ? (
-                    <UserRound size={23} />
+                    <Languages size={23} />
                   ) : step === 1 ? (
-                    <Sparkles size={23} />
+                    <UserRound size={23} />
                   ) : step === 2 ? (
+                    <Sparkles size={23} />
+                  ) : step === 3 ? (
                     showName ? (
                       <Eye size={23} />
                     ) : (
@@ -288,17 +420,47 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                 <p className={styles.description}>
                   {t(
                     [
+                      "اختر لغة الواجهة والدولة التي تفضّلها للمحادثة.",
                       "اختياراتك تساعدنا على تقديم بداية مريحة، ولا نرسل النوع أو العمر للطرف الآخر.",
                       "اختر الشريحة الأقرب لعمرك. تُحفظ ضمن ملفك ولا تُشارك مع الطرف الآخر.",
                       nameDetails
                         ? "أدخل الاسم الظاهر واليوزر اللذين ترغب بمشاركتهما."
                         : "يمكنك اختيار اسم عرض، أو الدخول كضيف. الاسم واليوزر اختياريان.",
-                      "راجع الشروط وسياسة الخصوصية، ثم وافق صراحةً للمتابعة.",
                     ][step],
                   )}
                 </p>
 
                 {step === 0 && (
+                  <div className={styles.localeCountryFields}>
+                    <LocaleSwitcher compact />
+                    <div className={styles.field}>
+                      <span
+                        id="onboarding-country-label"
+                        className={styles.fieldLabel}
+                      >
+                        {t("الدولة")}
+                      </span>
+                      <CountryPicker
+                        id="onboarding-country"
+                        labelledBy="onboarding-country-label"
+                        value={country}
+                        onChange={(nextCountry) => {
+                          if (!isMatchCountry(nextCountry)) {
+                            console.error(
+                              "Could not save an unsupported country preference",
+                            );
+                            return;
+                          }
+
+                          setCountry(nextCountry);
+                          saveMatchCountry(nextCountry);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {step === 1 && (
                   <fieldset
                     className={`${styles.choices} ${styles.genderChoices}`}
                   >
@@ -326,7 +488,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                           onChange={() => {
                             setGender(value);
                             setValidationMessage("");
-                            transitionTo(1);
+                            transitionTo(2);
                           }}
                         />
                         {value === "boy" ? (
@@ -411,7 +573,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                   </fieldset>
                 )}
 
-                {step === 1 && (
+                {step === 2 && (
                   <fieldset className={styles.ageFieldset}>
                     <legend className={styles.fieldLabel}>
                       {t("اختر الفئة العمرية")}
@@ -430,7 +592,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                           onClick={() => {
                             setAge(range.value);
                             setValidationMessage("");
-                            transitionTo(2);
+                            transitionTo(3);
                           }}
                         >
                           {numberFormatter.format(range.minimum)}
@@ -445,7 +607,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                   </fieldset>
                 )}
 
-                {step === 2 && !nameDetails && (
+                {step === 3 && !nameDetails && (
                   <>
                     <fieldset className={styles.choices}>
                       <legend className={styles.fieldLabel}>
@@ -494,7 +656,8 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                           onChange={() => {
                             setShowName(false);
                             setValidationMessage("");
-                            transitionTo(3);
+                            setCinematicIndex(0);
+                            transitionTo(4);
                           }}
                         />
                         <span className={styles.choiceText}>
@@ -513,7 +676,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                   </>
                 )}
 
-                {step === 2 && nameDetails && (
+                {step === 3 && nameDetails && (
                   <div className={styles.nameFields}>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>
@@ -566,30 +729,6 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                   </div>
                 )}
 
-                {step === 3 && (
-                  <div className={styles.termsBlock}>
-                    <label className={styles.agreement}>
-                      <input
-                        type="checkbox"
-                        checked={termsAccepted}
-                        onChange={(event) =>
-                          setTermsAccepted(event.target.checked)
-                        }
-                      />
-                      <span>
-                        {t("أوافق على شروط الاستخدام وسياسة الخصوصية.")}
-                      </span>
-                    </label>
-                    <div className={styles.policyLinks}>
-                      <Link href={path("/terms")} target="_blank">
-                        {t("شروط الاستخدام")}
-                      </Link>
-                      <Link href={path("/privacy")} target="_blank">
-                        {t("سياسة الخصوصية")}
-                      </Link>
-                    </div>
-                  </div>
-                )}
               </div>
 
               {validationMessage && (
@@ -604,7 +743,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                     className={styles.backButton}
                     type="button"
                     onClick={goBack}
-                    disabled={isTransitioning}
+                    disabled={isTransitioning || isEntering}
                   >
                     <ArrowRight
                       size={17}
@@ -614,13 +753,13 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                     {t("السابق")}
                   </button>
                 )}
-                {(step === 3 || (step === 2 && nameDetails)) && (
+                {(step === 0 || (step === 3 && showName !== null)) && (
                   <button
                     className={styles.primaryButton}
                     type="submit"
                     disabled={isTransitioning}
                   >
-                    {t(step === 3 ? "موافق، متابعة" : "متابعة")}
+                    {t("متابعة")}
                     <ArrowLeft
                       size={17}
                       className={styles.directionalArrow}
@@ -676,20 +815,112 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                   />
                 ))}
               </div>
-              {cinematicIndex === 2 && (
+              <div className={styles.finalOptions}>
+                <h2 className={styles.finalOptionsTitle}>
+                  {t("المظهر والخصوصية")}
+                </h2>
+                <p className={styles.finalOptionsDescription}>
+                  {t("اختر الوضع الذي يناسبك، ثم راجع الخصوصية والحماية قبل الدخول.")}
+                </p>
+                <fieldset className={styles.themeChoices}>
+                  <legend className={styles.fieldLabel}>
+                    {t("اختر المظهر")}
+                  </legend>
+                  <div className={styles.themeChoiceList}>
+                    <label
+                      className={`${styles.themeChoice} ${
+                        theme === "light" ? styles.themeChoiceSelected : ""
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="onboarding-theme"
+                        value="light"
+                        checked={theme === "light"}
+                        onChange={() => setTheme("light")}
+                      />
+                      <Sun size={19} aria-hidden="true" />
+                      <span>{t("نهاري")}</span>
+                    </label>
+                    <label
+                      className={`${styles.themeChoice} ${
+                        theme === "dark" ? styles.themeChoiceSelected : ""
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="onboarding-theme"
+                        value="dark"
+                        checked={theme === "dark"}
+                        onChange={() => setTheme("dark")}
+                      />
+                      <Moon size={19} aria-hidden="true" />
+                      <span>{t("ليلي")}</span>
+                    </label>
+                  </div>
+                </fieldset>
+                <div className={styles.termsBlock}>
+                  <p className={styles.privacyNote}>
+                    <LockKeyhole size={15} aria-hidden="true" />
+                    {t("راجع الخصوصية والحماية، وتذكّر أنك تتحكم بما تشاركه.")}
+                  </p>
+                  <label className={styles.agreement}>
+                    <input
+                      type="checkbox"
+                      checked={termsAccepted}
+                      onChange={(event) =>
+                        setTermsAccepted(event.target.checked)
+                      }
+                    />
+                    <span>
+                      {t("أوافق على شروط الاستخدام وسياسة الخصوصية.")}
+                    </span>
+                  </label>
+                  <div className={styles.policyLinks}>
+                    <Link href={path("/terms")} target="_blank">
+                      {t("شروط الاستخدام")}
+                    </Link>
+                    <Link href={path("/privacy")} target="_blank">
+                      {t("سياسة الخصوصية")}
+                    </Link>
+                  </div>
+                </div>
+              </div>
+              {validationMessage && (
+                <p className={styles.validationMessage} role="alert">
+                  {validationMessage}
+                </p>
+              )}
+              <div className={styles.finalActions}>
                 <button
-                  className={styles.primaryButton}
+                  className={styles.backButton}
                   type="button"
-                  onClick={complete}
+                  onClick={goBack}
+                  disabled={isTransitioning}
                 >
-                  {t("ابدأ الآن")}
-                  <ArrowLeft
+                  <ArrowRight
                     size={17}
                     className={styles.directionalArrow}
                     aria-hidden="true"
                   />
+                  {t("السابق")}
                 </button>
-              )}
+                {cinematicIndex === 2 && (
+                  <button
+                    className={styles.primaryButton}
+                    type="button"
+                    onClick={complete}
+                    disabled={isEntering}
+                  >
+                    {t("ابدأ الآن")}
+                    <ArrowLeft
+                      size={17}
+                      className={styles.directionalArrow}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -699,6 +930,23 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
           {t("مساحة آمنة تبدأ بحدود واضحة.")}
         </p>
       </div>
+      {isEntering && (
+        <div className={styles.entryTransition} aria-hidden="true">
+          <span className={styles.entryPortal} dir="rtl">
+            <Image
+              className={styles.entryLogoImage}
+              src="/icon.svg"
+              width={48}
+              height={48}
+              alt=""
+            />
+            <span className={styles.entryLogoText}>
+              <strong>وَنَس</strong>
+              <span>WANAS</span>
+            </span>
+          </span>
+        </div>
+      )}
     </main>
   );
 }

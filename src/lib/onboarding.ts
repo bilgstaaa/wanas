@@ -1,4 +1,5 @@
 export const ONBOARDING_STORAGE_KEY = "wanas.onboarding.v1";
+export const ONBOARDING_DRAFT_STORAGE_KEY = "wanas.onboarding-draft.v1";
 export const VISITOR_ID_STORAGE_KEY = "wanas.visitor-id.v1";
 export const ONBOARDING_COOKIE = "wanas-onboarding-complete";
 export const ONBOARDING_MINIMUM_AGE = 16;
@@ -27,6 +28,18 @@ export type OnboardingProfile = {
   username: string | null;
   termsAcceptedAt: string;
   completedAt: string;
+};
+
+export type OnboardingDraft = {
+  version: 1;
+  step: number;
+  gender: OnboardingProfile["gender"] | null;
+  age: OnboardingProfile["age"] | null;
+  showName: boolean | null;
+  nameDetails: boolean;
+  displayName: string;
+  username: string;
+  termsAccepted: boolean;
 };
 
 export type OnboardingSaveResult = {
@@ -74,6 +87,73 @@ function isOnboardingProfile(value: unknown): value is OnboardingProfile {
     typeof value.termsAcceptedAt === "string" &&
     typeof value.completedAt === "string"
   );
+}
+
+function isOnboardingDraft(value: unknown): value is OnboardingDraft {
+  if (!isRecord(value)) return false;
+
+  const validGender =
+    value.gender === null || value.gender === "boy" || value.gender === "girl";
+  const validAge =
+    value.age === null ||
+    isOnboardingAgeRange(value.age) ||
+    (typeof value.age === "number" &&
+      Number.isInteger(value.age) &&
+      value.age >= ONBOARDING_MINIMUM_AGE &&
+      value.age <= LEGACY_ONBOARDING_MAXIMUM_AGE);
+
+  return (
+    value.version === 1 &&
+    typeof value.step === "number" &&
+    Number.isInteger(value.step) &&
+    value.step >= 0 &&
+    value.step <= 4 &&
+    validGender &&
+    validAge &&
+    (value.showName === null || typeof value.showName === "boolean") &&
+    typeof value.nameDetails === "boolean" &&
+    typeof value.displayName === "string" &&
+    value.displayName.length <= 40 &&
+    typeof value.username === "string" &&
+    /^[a-zA-Z0-9_]{0,24}$/.test(value.username) &&
+    typeof value.termsAccepted === "boolean"
+  );
+}
+
+export function readOnboardingDraft(): OnboardingDraft | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const savedDraft = window.localStorage.getItem(
+      ONBOARDING_DRAFT_STORAGE_KEY,
+    );
+    if (!savedDraft) return null;
+
+    const parsed: unknown = JSON.parse(savedDraft);
+    return isOnboardingDraft(parsed) ? parsed : null;
+  } catch (error) {
+    console.error("Could not read the onboarding draft", error);
+    return null;
+  }
+}
+
+export function saveOnboardingDraft(draft: OnboardingDraft): void {
+  try {
+    window.localStorage.setItem(
+      ONBOARDING_DRAFT_STORAGE_KEY,
+      JSON.stringify(draft),
+    );
+  } catch (error) {
+    console.error("Could not save the onboarding draft", error);
+  }
+}
+
+export function clearOnboardingDraft(): void {
+  try {
+    window.localStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
+  } catch (error) {
+    console.error("Could not clear the onboarding draft", error);
+  }
 }
 
 export function getOrCreateVisitorId(): string {

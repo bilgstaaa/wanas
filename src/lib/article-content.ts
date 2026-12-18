@@ -1,5 +1,43 @@
 import type { Locale } from "@/lib/locale";
 
+export const ARTICLE_COVER_FALLBACK =
+  "/images/articles/wanas-app-or-website-cover.png";
+export const ARTICLE_COVER_EN =
+  "/images/articles/wanas-app-or-website-cover-en.png";
+export const ARTICLE_COVER_FR =
+  "/images/articles/wanas-app-or-website-cover-fr.png";
+
+const ARTICLE_COVER_FALLBACKS: Record<Locale, readonly string[]> = {
+  ar: [],
+  en: [ARTICLE_COVER_FALLBACK],
+  fr: [ARTICLE_COVER_EN, ARTICLE_COVER_FALLBACK],
+};
+
+export function getArticleCoverImage(locale: Locale): string {
+  if (locale === "en") return ARTICLE_COVER_EN;
+  if (locale === "fr") return ARTICLE_COVER_FR;
+  return ARTICLE_COVER_FALLBACK;
+}
+
+export function fallbackArticleCoverImage(
+  image: HTMLImageElement,
+  locale: Locale,
+): void {
+  if (image.dataset.fallbackLocale !== locale) {
+    image.dataset.fallbackLocale = locale;
+    delete image.dataset.fallbackIndex;
+  }
+
+  const fallbackIndex = Number(image.dataset.fallbackIndex ?? "0");
+  if (!Number.isInteger(fallbackIndex) || fallbackIndex < 0) return;
+
+  const fallback = ARTICLE_COVER_FALLBACKS[locale][fallbackIndex];
+  if (!fallback) return;
+
+  image.dataset.fallbackIndex = String(fallbackIndex + 1);
+  image.src = fallback;
+}
+
 type ArticleSection = {
   title: string;
   paragraphs: string[];

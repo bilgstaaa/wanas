@@ -48,7 +48,6 @@ export function LocaleProvider({
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = getDirection(locale);
-    persistLocale(locale);
   }, [locale]);
 
   const changeLocale = useCallback(

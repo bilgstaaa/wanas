@@ -89,6 +89,9 @@ export async function generateMetadata({
         "max-video-preview": -1,
       },
     },
+    verification: {
+      google: "QlHlU66mp1F914ixO80OwV7m8nvu2iosbl6mQWdoTrk",
+    },
   };
 }
 

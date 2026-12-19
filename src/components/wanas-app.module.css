@@ -2390,6 +2390,7 @@
   direction: ltr;
 }
 
+.countryFlag img,
 .countryFlag svg,
 .languageMark svg {
   width: 100%;
@@ -3172,15 +3173,23 @@
 
 .peerProfileDialog {
   position: relative;
-  width: min(100%, 380px);
+  width: min(100%, 540px);
+  max-height: min(90dvh, 760px);
+  overflow-y: auto;
   padding: 28px;
   border: 1px solid var(--border-color);
   border-radius: 20px;
   background: var(--bg-card);
   box-shadow: var(--shadow-soft);
   color: var(--text-primary);
-  text-align: center;
+  text-align: start;
   animation: reportDialogIn 180ms ease-out both;
+}
+
+:global(html[data-theme="dark"]) .peerProfileDialog .modalClose {
+  border-color: var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .peerProfileAvatar {
@@ -3196,15 +3205,28 @@
 }
 
 .peerProfileEyebrow {
+  display: block;
   color: var(--text-muted);
   font-size: 10px;
   font-weight: 650;
+  text-align: center;
 }
 
 .peerProfileDialog h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   margin: 7px 0 3px;
   color: var(--text-primary);
   font-size: 19px;
+  text-align: center;
+}
+
+.goldStar {
+  flex: 0 0 auto;
+  color: #e6ae32;
+  vertical-align: middle;
 }
 
 .peerProfileUsername {
@@ -3246,6 +3268,179 @@
   color: var(--text-muted);
   font-size: 10px;
   line-height: 1.7;
+  text-align: center;
+}
+
+.peerPassportStatus {
+  display: block;
+  width: fit-content;
+  margin: 8px auto 16px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-card));
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.peerPassportCountry {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 13px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.peerPassportCountry strong {
+  margin-inline-start: auto;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.peerPassportStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.peerPassportStat {
+  display: flex;
+  min-width: 0;
+  min-height: 76px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 5px;
+  border: 1px solid var(--border-color);
+  border-radius: 13px;
+  background: var(--bg-surface);
+  text-align: center;
+}
+
+.peerPassportStat strong {
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.peerPassportStat span {
+  color: var(--text-secondary);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.peerPassportCountries {
+  margin-top: 16px;
+}
+
+.peerPassportCountries h3 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.peerPassportCountries ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.peerPassportCountries li {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+.peerPassportCountryName {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.peerPassportCountryName > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peerPassportEmpty,
+.peerPassportEmptyText {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.peerPassportEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 10px;
+  border: 1px dashed var(--border-color);
+  border-radius: 13px;
+}
+
+.peerPassportEmpty p,
+.peerPassportEmptyText {
+  margin: 0;
+}
+
+.peerPassportRetry {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.peerPassportLoading {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.peerPassportSkeleton {
+  min-height: 74px;
+  border-radius: 13px;
+  background:
+    linear-gradient(
+      100deg,
+      transparent 20%,
+      color-mix(in srgb, var(--text-muted) 13%, transparent) 45%,
+      transparent 70%
+    ),
+    var(--bg-surface);
+  background-size: 220% 100%;
+  animation: passportSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes passportSkeletonShimmer {
+  to {
+    background-position-x: -220%;
+  }
 }
 
 @keyframes reportBackdropIn {
@@ -4101,6 +4296,10 @@
   }
 
   .sectionJumpTarget {
+    animation: none;
+  }
+
+  .peerPassportSkeleton {
     animation: none;
   }
 
@@ -5372,11 +5571,16 @@
 
 .chatHeaderCountry {
   display: inline-flex;
+  min-width: 0;
+  max-width: 180px;
   align-items: center;
   gap: 5px;
+  overflow: hidden;
   padding-inline-start: 10px;
   border-inline-start: 1px solid rgb(245 240 230 / 22%);
   color: rgb(245 240 230 / 72%);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chatPartnerIdentity {
@@ -5389,6 +5593,56 @@
   line-height: 1.25;
 }
 
+.chatPassportTrigger {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 290px;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+
+.chatPassportTrigger:hover,
+.chatPassportTrigger[aria-expanded="true"] {
+  border-color: rgb(226 197 141 / 45%);
+  background: rgb(245 240 230 / 7%);
+}
+
+.chatPassportTrigger:focus-visible {
+  outline: 2px solid var(--wanas-sand);
+  outline-offset: 2px;
+}
+
+.chatPassportAvatar {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 42%);
+  border-radius: 10px;
+  background: rgb(245 240 230 / 8%);
+  color: var(--wanas-sand);
+}
+
+.chatPassportIcon {
+  flex: 0 0 auto;
+  color: var(--wanas-sand);
+}
+
+.chatPassportTriggerLabel {
+  color: rgb(245 240 230 / 75%);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
 .chatPartnerIdentity strong,
 .chatPartnerIdentity small {
   overflow: hidden;
@@ -5396,6 +5650,9 @@
 }
 
 .chatPartnerIdentity strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: rgb(245 240 230 / 95%);
   font-size: 12px;
   font-weight: 700;
@@ -6128,12 +6385,35 @@
   }
 
   .chatHeaderCountry {
+    max-width: 88px;
+    padding-inline-start: 5px;
+    font-size: 8px;
+  }
+
+  .chatStatusLabel {
+    display: none;
+  }
+
+  .chatPassportTrigger {
+    max-width: 180px;
+    gap: 4px;
+    padding: 2px;
+  }
+
+  .chatPassportAvatar {
+    width: 26px;
+    height: 26px;
+    flex-basis: 26px;
+    border-radius: 9px;
+  }
+
+  .chatPassportTriggerLabel {
     display: none;
   }
 
   .chatPartnerIdentity {
     max-width: none;
-    flex: 1 1 auto;
+    flex: 1 1 90px;
   }
 
   .chatPartnerIdentity strong {
@@ -6144,6 +6424,18 @@
     font-size: 8px;
   }
 
+  .peerProfileDialog {
+    width: 100%;
+    max-height: 88dvh;
+    align-self: end;
+    padding: 24px 18px max(22px, env(safe-area-inset-bottom));
+    border-radius: 22px 22px 0 0;
+  }
+
+  .peerPassportStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .chatHeaderActions,
   .lobbyHeaderActions {
     gap: 5px;
@@ -6151,7 +6443,6 @@
 
   .appShellChat .chatHeaderActions > .onlineMenuWrap,
   .appShellChat .chatHeaderActions > .chatHeaderIconButton,
-  .appShellChat .chatHeaderActions > .headerPrivacy:not(.headerProfile),
   .appShellChat .chatHeaderActions > .headerThemeToggle {
     display: none;
   }
@@ -6187,18 +6478,6 @@
     width: 34px;
     height: 34px;
     flex: 0 0 34px;
-  }
-
-  .appShellChat .headerProfile {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    flex: 0 0 34px;
-    padding: 0;
-  }
-
-  .appShellChat .headerProfile span {
-    display: none;
   }
 
   .chatMain {

@@ -10,10 +10,12 @@ create table if not exists public.visitor_profiles (
     ),
   show_name boolean not null,
   display_name text,
+  is_starred boolean not null default false,
   username text
     constraint visitor_profiles_username_format_check check (
       username is null or username ~ '^[A-Za-z0-9_]{3,24}$'
     ),
+  country_code text,
   terms_accepted_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -21,6 +23,12 @@ create table if not exists public.visitor_profiles (
     display_name is null or char_length(btrim(display_name)) between 2 and 40
   )
 );
+
+alter table public.visitor_profiles
+  add column if not exists is_starred boolean not null default false;
+
+alter table public.visitor_profiles
+  add column if not exists country_code text;
 
 alter table public.visitor_profiles
   drop constraint if exists visitor_profiles_hidden_name_check;
@@ -74,6 +82,33 @@ grant select, insert, update on table public.visitor_profiles to service_role;
 grant select, insert, update on table public.visitor_profile_security to service_role;
 grant select, insert, update, delete
   on table public.visitor_profile_identities to service_role;
+
+create or replace function public.get_public_visitor_star(
+  p_visitor_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select coalesce(
+    (
+      select profile.is_starred
+      from public.visitor_profiles as profile
+      where profile.visitor_id = p_visitor_id
+    ),
+    false
+  );
+$$;
+
+comment on function public.get_public_visitor_star(uuid) is
+  'Exposes only a visitor reward badge state for display in a matched chat.';
+
+revoke all on function public.get_public_visitor_star(uuid)
+  from public, anon, authenticated;
+grant execute on function public.get_public_visitor_star(uuid)
+  to anon, authenticated;
 
 create or replace function public.upsert_visitor_profile(
   p_visitor_id uuid,

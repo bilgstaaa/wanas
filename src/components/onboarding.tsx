@@ -46,7 +46,10 @@ import LocaleSwitcher from "./locale-switcher";
 import styles from "./onboarding.module.css";
 
 type OnboardingProps = {
-  onComplete: (profile: OnboardingProfile) => void;
+  onComplete: (profile: OnboardingProfile, profileSaved: boolean) => void;
+  onRegisterProfile: (
+    profile: OnboardingProfile,
+  ) => Promise<"saved" | "username-taken" | "failed">;
   initialCountry: MatchCountry | null;
 };
 
@@ -56,6 +59,7 @@ const getServerSnapshot = () => false;
 
 export default function Onboarding({
   onComplete,
+  onRegisterProfile,
   initialCountry,
 }: OnboardingProps) {
   const isHydrated = useSyncExternalStore(
@@ -72,6 +76,7 @@ export default function Onboarding({
     <OnboardingFlow
       key={isHydrated ? "hydrated" : "server"}
       onComplete={onComplete}
+      onRegisterProfile={onRegisterProfile}
       draft={draft}
       initialCountry={country}
       persistDraft={isHydrated}
@@ -81,6 +86,7 @@ export default function Onboarding({
 
 function OnboardingFlow({
   onComplete,
+  onRegisterProfile,
   draft,
   initialCountry,
   persistDraft,
@@ -112,15 +118,17 @@ function OnboardingFlow({
   const [cinematicIndex, setCinematicIndex] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isEntering, setIsEntering] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const cinematicRef = useRef<HTMLDivElement | null>(null);
   const displayNameRef = useRef<HTMLInputElement | null>(null);
+  const usernameRef = useRef<HTMLInputElement | null>(null);
   const transitionTimer = useRef<number | null>(null);
   const entryTimer = useRef<number | null>(null);
   const transitionInProgress = useRef(false);
   const enteringRef = useRef(false);
 
-  const normalizedUsername = username.trim().replace(/^@+/, "");
+  const normalizedUsername = username.trim().replace(/^@+/, "").toLowerCase();
   const numberFormatter = new Intl.NumberFormat(locale);
 
   useEffect(
@@ -157,7 +165,7 @@ function OnboardingFlow({
     [transitionPanel],
   );
 
-  const complete = useCallback(() => {
+  const complete = useCallback(async () => {
     if (enteringRef.current) return;
 
     if (!gender || age === null || showName === null || !termsAccepted) {
@@ -189,17 +197,37 @@ function OnboardingFlow({
       completedAt: new Date().toISOString(),
     };
 
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      enteringRef.current = true;
-      onComplete(profile);
+    enteringRef.current = true;
+    setIsSubmitting(true);
+    const registrationResult = await onRegisterProfile(profile);
+    if (registrationResult === "username-taken") {
+      enteringRef.current = false;
+      setIsSubmitting(false);
+      setValidationMessage(
+        t("اليوزر ده مستخدم بالفعل، جرّب اسمًا تانيًا."),
+      );
+      usernameRef.current?.focus();
+      return;
+    }
+    if (showName && registrationResult !== "saved") {
+      enteringRef.current = false;
+      setIsSubmitting(false);
+      setValidationMessage(
+        t("تعذّر تسجيل اليوزر الآن. تحقق من اتصالك وحاول مجددًا."),
+      );
       return;
     }
 
-    enteringRef.current = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onComplete(profile, registrationResult === "saved");
+      return;
+    }
+
+    setIsSubmitting(false);
     setIsEntering(true);
     entryTimer.current = window.setTimeout(() => {
       entryTimer.current = null;
-      onComplete(profile);
+      onComplete(profile, registrationResult === "saved");
     }, 1450);
   }, [
     age,
@@ -207,6 +235,7 @@ function OnboardingFlow({
     gender,
     normalizedUsername,
     onComplete,
+    onRegisterProfile,
     showName,
     t,
     termsAccepted,
@@ -314,7 +343,7 @@ function OnboardingFlow({
   };
 
   const goBack = () => {
-    if (transitionInProgress.current) return;
+    if (transitionInProgress.current || isSubmitting) return;
     setValidationMessage("");
     if (step === 4) {
       transitionTo(3);
@@ -704,22 +733,26 @@ function OnboardingFlow({
                         <span aria-hidden="true">@</span>
                         <input
                           autoComplete="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          dir="ltr"
                           type="text"
                           minLength={3}
                           maxLength={24}
                           pattern={ONBOARDING_USERNAME_PATTERN.source}
                           value={username}
+                          ref={usernameRef}
                           onChange={(event) =>
-                            setUsername(
-                              event.target.value.replace(/^@+/, ""),
-                            )
+                            setUsername(event.target.value.toLowerCase())
                           }
                           aria-describedby="username-note"
                           required
                         />
                       </span>
                       <span className={styles.fieldHint} id="username-note">
-                        {t("3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية.")}
+                        {t(
+                          "3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية فقط، من دون نقاط أو مسافات.",
+                        )}
                       </span>
                     </label>
                     <p className={styles.privacyNote}>
@@ -743,7 +776,7 @@ function OnboardingFlow({
                     className={styles.backButton}
                     type="button"
                     onClick={goBack}
-                    disabled={isTransitioning || isEntering}
+                    disabled={isTransitioning || isEntering || isSubmitting}
                   >
                     <ArrowRight
                       size={17}
@@ -757,7 +790,7 @@ function OnboardingFlow({
                   <button
                     className={styles.primaryButton}
                     type="submit"
-                    disabled={isTransitioning}
+                    disabled={isTransitioning || isSubmitting}
                   >
                     {t("متابعة")}
                     <ArrowLeft
@@ -910,9 +943,11 @@ function OnboardingFlow({
                     className={styles.primaryButton}
                     type="button"
                     onClick={complete}
-                    disabled={isEntering}
+                    disabled={isEntering || isSubmitting}
                   >
-                    {t("ابدأ الآن")}
+                    {isSubmitting
+                      ? t("جارٍ التأكد من توفر اليوزر...")
+                      : t("ابدأ الآن")}
                     <ArrowLeft
                       size={17}
                       className={styles.directionalArrow}

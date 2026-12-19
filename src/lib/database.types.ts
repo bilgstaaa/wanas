@@ -16,7 +16,9 @@ export type Database = {
           age_range: "16-21" | "22-28" | "29-39" | "40-49" | "50-60";
           show_name: boolean;
           display_name: string | null;
+          is_starred: boolean;
           username: string | null;
+          country_code: string | null;
           terms_accepted_at: string;
           created_at: string;
           updated_at: string;
@@ -28,7 +30,9 @@ export type Database = {
           age_range: "16-21" | "22-28" | "29-39" | "40-49" | "50-60";
           show_name: boolean;
           display_name?: string | null;
+          is_starred?: boolean;
           username?: string | null;
+          country_code?: string | null;
           terms_accepted_at?: string;
           created_at?: string;
           updated_at?: string;
@@ -90,6 +94,7 @@ export type Database = {
           status: "active" | "ended";
           created_at: string;
           ended_at: string | null;
+          expires_at: string;
           match_language: string | null;
           match_country: string | null;
           match_tier: "exact" | "same_language_any" | null;
@@ -102,6 +107,7 @@ export type Database = {
           status?: "active" | "ended";
           created_at?: string;
           ended_at?: string | null;
+          expires_at?: string;
           match_language?: string | null;
           match_country?: string | null;
           match_tier?: "exact" | "same_language_any" | null;
@@ -115,6 +121,7 @@ export type Database = {
           sender_id: string;
           body: string;
           created_at: string;
+          expires_at: string;
         },
         {
           id?: string;
@@ -122,6 +129,7 @@ export type Database = {
           sender_id: string;
           body: string;
           created_at?: string;
+          expires_at?: string;
         }
       >;
       reports: TableDefinition<
@@ -392,10 +400,50 @@ export type Database = {
             show_name: boolean;
             display_name: string | null;
             username: string | null;
+            is_starred: boolean;
             terms_accepted_at: string;
             created_at: string;
             updated_at: string;
             ip_address?: string | null;
+          }[];
+        };
+      };
+      admin_set_visitor_star: {
+        Args: {
+          p_visitor_id: string;
+          p_is_starred: boolean;
+        };
+        Returns: boolean;
+      };
+      get_public_visitor_star: {
+        Args: {
+          p_visitor_id: string;
+        };
+        Returns: boolean;
+      };
+      link_visitor_profile_to_current_user: {
+        Args: {
+          p_visitor_id: string;
+        };
+        Returns: boolean;
+      };
+      get_peer_chat_passport: {
+        Args: {
+          p_room_id: string;
+        };
+        Returns: {
+          is_registered: boolean;
+          display_name: string | null;
+          username: string | null;
+          is_starred: boolean;
+          country_code: string | null;
+          total_chats_count: number;
+          chats_today: number;
+          chats_last_7d: number;
+          chats_last_30d: number;
+          top_countries: {
+            country_code: string;
+            count: number;
           }[];
         };
       };
@@ -433,6 +481,7 @@ export type Database = {
           reporter_id: string;
           reported_user_id: string;
           room_id: string;
+          room_expires_at: string | null;
           reason: string;
           status: string;
           created_at: string;
@@ -449,6 +498,7 @@ export type Database = {
           status: string;
           created_at: string;
           ended_at: string | null;
+          expires_at: string;
           has_reports: boolean;
           has_flagged_words: boolean;
         }[];
@@ -461,6 +511,7 @@ export type Database = {
           sender_id: string;
           body: string;
           created_at: string;
+          expires_at: string;
         }[];
       };
       admin_read_report_chat: {
@@ -471,6 +522,7 @@ export type Database = {
           sender_id: string;
           body: string;
           created_at: string;
+          expires_at: string;
         }[];
       };
       admin_get_room_user_ips: {

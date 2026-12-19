@@ -38,6 +38,7 @@ import {
   Share2,
   Shuffle,
   Sparkles,
+  Star,
   TriangleAlert,
   UsersRound,
   UserRound,
@@ -132,10 +133,12 @@ function CountryFlag({
   code: string | null;
   decorative?: boolean;
 }) {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   if (!code) return null;
+  const normalizedCode = code.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalizedCode)) return null;
   const country = getCountryByCode(code);
-  if (!country) return null;
+  const countryName = getCountryDisplayName(normalizedCode, locale, t);
 
   return (
     <span
@@ -144,13 +147,24 @@ function CountryFlag({
       aria-label={
         decorative
           ? undefined
-          : t("علم {country}").replace("{country}", t(country.label))
+          : t("علم {country}").replace("{country}", countryName)
       }
       aria-hidden={decorative || undefined}
-      title={decorative ? undefined : t(country.label)}
+      title={decorative ? undefined : countryName}
       dir="ltr"
     >
-      {country.flag}
+      {country ? (
+        <Image
+          src={`/flags/${normalizedCode.toLowerCase()}.svg`}
+          width={25}
+          height={22}
+          alt=""
+          aria-hidden="true"
+          unoptimized
+        />
+      ) : (
+        <span aria-hidden="true">{getCountryFlagEmoji(normalizedCode)}</span>
+      )}
     </span>
   );
 }
@@ -621,8 +635,11 @@ type PeerProfile = {
   id: string;
   username: string | null;
   displayName: string | null;
+  isStarred: boolean;
   passportNumber: string | null;
 };
+type PeerChatPassport =
+  Database["public"]["Functions"]["get_peer_chat_passport"]["Returns"];
 type AppView = "lobby" | "searching" | "matched" | "chat" | "ended";
 type RealtimeStatus = "connecting" | "connected" | "disconnected";
 
@@ -633,18 +650,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readChatMessage(value: unknown): ChatMessage | null {
   if (!isRecord(value)) return null;
 
-  const { id, room_id, sender_id, body, created_at } = value;
+  const { id, room_id, sender_id, body, created_at, expires_at } = value;
   if (
     typeof id !== "string" ||
     typeof room_id !== "string" ||
     typeof sender_id !== "string" ||
     typeof body !== "string" ||
-    typeof created_at !== "string"
+    typeof created_at !== "string" ||
+    typeof expires_at !== "string"
   ) {
     return null;
   }
 
-  return { id, room_id, sender_id, body, created_at };
+  return { id, room_id, sender_id, body, created_at, expires_at };
 }
 
 function mergeMessages(
@@ -670,6 +688,94 @@ function getErrorMessage(
     return error.message;
   }
   return t("حدث خطأ غير معروف.");
+}
+
+function getSupabaseErrorDiagnostic(error: unknown): string {
+  if (!isRecord(error)) {
+    return error instanceof Error ? error.message : "No error details returned.";
+  }
+  const details = ["code", "message", "details", "hint"].flatMap((key) =>
+    typeof error[key] === "string" && error[key]
+      ? [`${key}=${error[key]}`]
+      : [],
+  );
+  return details.join(" | ") || "No error details returned.";
+}
+
+function isNonnegativeInteger(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  );
+}
+
+function readPeerChatPassport(value: unknown): PeerChatPassport | null {
+  if (!isRecord(value)) return null;
+
+  const countryCode = value.country_code;
+  if (
+    typeof value.is_registered !== "boolean" ||
+    (typeof value.display_name !== "string" &&
+      value.display_name !== null) ||
+    (typeof value.username !== "string" && value.username !== null) ||
+    typeof value.is_starred !== "boolean" ||
+    (countryCode !== null &&
+      (typeof countryCode !== "string" ||
+        !/^[A-Z]{2}$/.test(countryCode))) ||
+    !isNonnegativeInteger(value.total_chats_count) ||
+    !isNonnegativeInteger(value.chats_today) ||
+    !isNonnegativeInteger(value.chats_last_7d) ||
+    !isNonnegativeInteger(value.chats_last_30d) ||
+    !Array.isArray(value.top_countries)
+  ) {
+    return null;
+  }
+
+  const topCountries: PeerChatPassport["top_countries"] = [];
+  for (const country of value.top_countries as unknown[]) {
+    if (
+      !isRecord(country) ||
+      typeof country.country_code !== "string" ||
+      !/^[A-Z]{2}$/.test(country.country_code) ||
+      !isNonnegativeInteger(country.count)
+    ) {
+      return null;
+    }
+    topCountries.push({
+      country_code: country.country_code,
+      count: country.count,
+    });
+  }
+
+  return {
+    is_registered: value.is_registered,
+    display_name: value.display_name,
+    username: value.username,
+    is_starred: value.is_starred,
+    country_code: countryCode,
+    total_chats_count: value.total_chats_count,
+    chats_today: value.chats_today,
+    chats_last_7d: value.chats_last_7d,
+    chats_last_30d: value.chats_last_30d,
+    top_countries: topCountries,
+  };
+}
+
+function getCountryDisplayName(
+  code: string,
+  locale: string,
+  t: (source: string) => string,
+): string {
+  const country = getCountryByCode(code);
+  if (country) return t(country.label);
+  return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
+}
+
+function getCountryFlagEmoji(code: string): string {
+  return String.fromCodePoint(
+    ...Array.from(code.toUpperCase(), (letter) => 127397 + letter.charCodeAt(0)),
+  );
 }
 
 function formatMessageTime(value: string, locale: "ar" | "en" | "fr"): string {
@@ -927,6 +1033,12 @@ function WanasExperience({
     null,
   );
   const [partnerUsername, setPartnerUsername] = useState<string | null>(null);
+  const [partnerStarred, setPartnerStarred] = useState(false);
+  const [peerChatPassport, setPeerChatPassport] =
+    useState<PeerChatPassport | null>(null);
+  const [peerPassportLoading, setPeerPassportLoading] = useState(false);
+  const [peerPassportError, setPeerPassportError] = useState(false);
+  const [peerPassportRetry, setPeerPassportRetry] = useState(0);
   const [onlineCount, setOnlineCount] = useState(0);
   const [onlineMenuOpen, setOnlineMenuOpen] = useState(false);
   const [chatToolsOpen, setChatToolsOpen] = useState(false);
@@ -984,6 +1096,35 @@ function WanasExperience({
   const backToTopTimeoutRef = useRef<number | null>(null);
   const autoStartRequestedRef = useRef(initialStart !== null);
   const autoStartHandledRef = useRef(false);
+  const linkedVisitorProfileRef = useRef<string | null>(null);
+
+  const linkVisitorProfile = useCallback(
+    async (userId: string, visitorId: string) => {
+      const linkKey = `${userId}:${visitorId}`;
+      if (linkedVisitorProfileRef.current === linkKey) return;
+      linkedVisitorProfileRef.current = linkKey;
+
+      try {
+        const { data, error } = await getSupabaseClient().rpc(
+          "link_visitor_profile_to_current_user",
+          { p_visitor_id: visitorId },
+        );
+        if (error) throw error;
+        if (!data && linkedVisitorProfileRef.current === linkKey) {
+          linkedVisitorProfileRef.current = null;
+        }
+      } catch (error) {
+        if (linkedVisitorProfileRef.current === linkKey) {
+          linkedVisitorProfileRef.current = null;
+        }
+        console.error(
+          "Could not link visitor profile for chat passport",
+          getSupabaseErrorDiagnostic(error),
+        );
+      }
+    },
+    [],
+  );
 
   const beginSearchExperience = useCallback(() => {
     const startedAt = Date.now();
@@ -1205,6 +1346,10 @@ function WanasExperience({
       setPartnerCountry(selectedPartnerCountry);
       setPartnerDisplayName(null);
       setPartnerUsername(null);
+      setPartnerStarred(false);
+      setPeerChatPassport(null);
+      setPeerPassportError(false);
+      setPeerPassportLoading(true);
       setPeerProfileOpen(false);
       setPartnerTyping(false);
       setRealtimeStatus("connecting");
@@ -1228,7 +1373,7 @@ function WanasExperience({
 
       setView(data.status === "active" ? "chat" : "ended");
     },
-    [t],
+    [setPeerPassportError, setPeerPassportLoading, t],
   );
 
   useEffect(
@@ -1291,6 +1436,14 @@ function WanasExperience({
       cancelled = true;
     };
   }, [configured, openRoom, t]);
+
+  useEffect(() => {
+    if (!configured || !currentUserId || !onboardingProfile) return;
+    void linkVisitorProfile(
+      currentUserId,
+      onboardingProfile.visitorId ?? getOrCreateVisitorId(),
+    );
+  }, [configured, currentUserId, linkVisitorProfile, onboardingProfile]);
 
   useEffect(() => {
     if (!configured) return;
@@ -1628,6 +1781,7 @@ function WanasExperience({
           clearPartnerTyping();
           setPartnerDisplayName(null);
           setPartnerUsername(null);
+          setPartnerStarred(false);
           setPeerProfileOpen(false);
           setView("ended");
         },
@@ -1656,6 +1810,7 @@ function WanasExperience({
           country?: string | null;
           display_name?: string | null;
           username?: string | null;
+          is_starred?: boolean;
         }>();
         const presentUsers = Object.values(state).flat();
         const partnerPresence =
@@ -1685,6 +1840,7 @@ function WanasExperience({
             ? partnerPresence.username
             : null,
         );
+        setPartnerStarred(partnerPresence?.is_starred === true);
         if (!isPartnerOnline) clearPartnerTyping();
       })
       .subscribe((status, subscribeError) => {
@@ -1702,20 +1858,41 @@ function WanasExperience({
                   username: onboardingProfile.username,
                 }
               : {};
-          void channel
-            .track({
+          const visitorId =
+            onboardingProfile?.visitorId ?? getOrCreateVisitorId();
+          void (async () => {
+            let isStarred = false;
+            try {
+              const { data: starStatus, error: starStatusError } =
+                await client.rpc("get_public_visitor_star", {
+                  p_visitor_id: visitorId,
+                });
+              if (starStatusError) {
+                console.error("Could not load visitor star status", {
+                  code: starStatusError.code,
+                  message: starStatusError.message,
+                  details: starStatusError.details,
+                  hint: starStatusError.hint,
+                });
+              } else if (typeof starStatus === "boolean") {
+                isStarred = starStatus;
+              }
+            } catch (starStatusError: unknown) {
+              console.error("Could not load visitor star status", starStatusError);
+            }
+
+            const result = await channel.track({
               user_id: currentUserId,
+              is_starred: isStarred,
               country: country || null,
               ...visibleIdentity,
-            })
-            .then((result) => {
-              if (result !== "ok") {
-                console.error("Could not publish chat presence", result);
-              }
-            })
-            .catch((trackError: unknown) => {
-              console.error("Could not publish chat presence", trackError);
             });
+            if (result !== "ok") {
+              console.error("Could not publish chat presence", result);
+            }
+          })().catch((trackError: unknown) => {
+            console.error("Could not publish chat presence", trackError);
+          });
           return;
         }
 
@@ -1900,6 +2077,54 @@ function WanasExperience({
   }, [closePeerProfile, peerProfileOpen]);
 
   useEffect(() => {
+    if (
+      !room ||
+      !currentUserId ||
+      !peerUserId ||
+      peerUserId === currentUserId ||
+      (view !== "chat" && view !== "ended")
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error } = await getSupabaseClient().rpc(
+          "get_peer_chat_passport",
+          { p_room_id: room.id },
+        );
+        if (error) throw error;
+
+        const passport = readPeerChatPassport(data);
+        if (!passport) {
+          throw new Error("Chat passport RPC returned an invalid response.");
+        }
+        if (!cancelled) setPeerChatPassport(passport);
+      } catch (error) {
+        if (cancelled) return;
+        console.error(
+          "Could not load peer chat passport",
+          getSupabaseErrorDiagnostic(error),
+        );
+        setPeerPassportError(true);
+      } finally {
+        if (!cancelled) setPeerPassportLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    currentUserId,
+    peerPassportRetry,
+    peerUserId,
+    room,
+    view,
+  ]);
+
+  useEffect(() => {
     if (!onlineMenuOpen && !chatToolsOpen) return;
 
     function closeChatMenus(event: KeyboardEvent) {
@@ -1967,6 +2192,12 @@ function WanasExperience({
       }
 
       await checkIpBeforeMatch(accessToken, locale, t);
+      if (onboardingProfile) {
+        await linkVisitorProfile(
+          currentUserId,
+          onboardingProfile.visitorId ?? getOrCreateVisitorId(),
+        );
+      }
 
       if (startFreshConversation) {
         const { error: queueError } = await client
@@ -1997,12 +2228,16 @@ function WanasExperience({
       setPeerUserId(null);
       setPeerProfileOpen(false);
       setMessages([]);
+      setPeerChatPassport(null);
+      setPeerPassportError(false);
+      setPeerPassportLoading(false);
       setDraft("");
       setEmojiPickerOpen(false);
       setPartnerOnline(false);
       setPartnerCountry(null);
       setPartnerDisplayName(null);
       setPartnerUsername(null);
+      setPartnerStarred(false);
       setPartnerTyping(false);
       setRealtimeStatus("connecting");
       setEndedMessageCount(null);
@@ -2026,7 +2261,11 @@ function WanasExperience({
     configured,
     beginSearchExperience,
     locale,
+    linkVisitorProfile,
     maintenanceMode,
+    onboardingProfile,
+    setPeerPassportError,
+    setPeerPassportLoading,
     starting,
     t,
   ]);
@@ -2130,6 +2369,7 @@ function WanasExperience({
       setPartnerCountry(null);
       setPartnerDisplayName(null);
       setPartnerUsername(null);
+      setPartnerStarred(false);
       setPartnerTyping(false);
       setEndedMessageCount(null);
       setEndedSummaryLoading(false);
@@ -2442,9 +2682,19 @@ function WanasExperience({
           id: peerUserId,
           username: partnerUsername,
           displayName: partnerDisplayName,
+          isStarred: partnerStarred,
           passportNumber: null,
         }
       : null;
+  const peerDisplayName = peerChatPassport
+    ? peerChatPassport.display_name
+    : partnerDisplayName;
+  const peerUsername = peerChatPassport
+    ? peerChatPassport.username
+    : partnerUsername;
+  const peerStarred = peerChatPassport
+    ? peerChatPassport.is_starred
+    : partnerStarred;
   const endedDuration = formatApproximateDuration(room, locale, t);
   const howItWorksCards = useMemo(
     () =>
@@ -2582,26 +2832,48 @@ function WanasExperience({
           ) : (
             <div className={`${styles.headerMessage} ${styles.chatHeaderStatus}`} role="status">
               {view !== "ended" && (
-                <span className={styles.chatPartnerIdentity}>
-                  <strong>
-                    {peerProfile?.displayName ?? t("محادثة مجهولة")}
-                  </strong>
-                  {peerProfile?.username ? (
-                    <button
-                      ref={peerProfileTriggerRef}
-                      type="button"
-                      className={styles.peerUsername}
-                      onClick={() => setPeerProfileOpen(true)}
-                      aria-haspopup="dialog"
-                      aria-expanded={peerProfileOpen}
-                      aria-controls="peer-profile-dialog"
-                    >
-                      @{peerProfile.username}
-                    </button>
-                  ) : (
-                    <small>{t("اليوزر غير متاح")}</small>
-                  )}
-                </span>
+                <button
+                  ref={peerProfileTriggerRef}
+                  type="button"
+                  className={styles.chatPassportTrigger}
+                  onClick={() => setPeerProfileOpen(true)}
+                  aria-haspopup="dialog"
+                  aria-expanded={peerProfileOpen}
+                  aria-controls="peer-profile-dialog"
+                  aria-label={t("فتح باسبور الطرف الآخر")}
+                  title={t("فتح باسبور الطرف الآخر")}
+                >
+                  <span className={styles.chatPassportAvatar} aria-hidden="true">
+                    <UserRound size={15} />
+                  </span>
+                  <span className={styles.chatPartnerIdentity}>
+                    <strong>
+                      {peerDisplayName ??
+                        (peerPassportLoading
+                          ? t("جارٍ تحميل الباسبور...")
+                          : t("مستخدم مجهول"))}
+                      {peerStarred && (
+                        <Star
+                          className={styles.goldStar}
+                          size={14}
+                          fill="currentColor"
+                          aria-label={t("حاصل على النجمة الذهبية")}
+                        />
+                      )}
+                    </strong>
+                    <span className={styles.peerUsername} dir="ltr">
+                      {peerUsername ? `@${peerUsername}` : t("بدون يوزر")}
+                    </span>
+                  </span>
+                  <BookOpen
+                    className={styles.chatPassportIcon}
+                    size={15}
+                    aria-hidden="true"
+                  />
+                  <span className={styles.chatPassportTriggerLabel}>
+                    {t("باسبور")}
+                  </span>
+                </button>
               )}
               <span
                 className={`${styles.headerDot} ${
@@ -2623,10 +2895,14 @@ function WanasExperience({
                         ? t("متصل الآن")
                         : t("جارٍ الاتصال")}
               </span>
-              {view !== "ended" && partnerCountry && (
+              {view !== "ended" && peerChatPassport?.country_code && (
                 <span className={styles.chatHeaderCountry}>
-                  <CountryFlag code={partnerCountry} />
-                  {t(getCountryLabel(partnerCountry) ?? "دولة الطرف")}
+                  <CountryFlag code={peerChatPassport.country_code} />
+                  {getCountryDisplayName(
+                    peerChatPassport.country_code,
+                    locale,
+                    t,
+                  )}
                 </span>
               )}
             </div>
@@ -2690,36 +2966,40 @@ function WanasExperience({
                 )}
               </>
             )}
-            <button
-              ref={profileTriggerRef}
-              className={`${styles.headerPrivacy} ${styles.headerProfile}`}
-              type="button"
-              onClick={() => {
-                setPassportOpen(false);
-                setProfileOpen(true);
-              }}
-              aria-label={t("فتح بروفايل وَنَس")}
-              aria-haspopup="dialog"
-              aria-expanded={profileOpen}
-              title={t("بروفايل وَنَس")}
-            >
-              <UserRound size={16} aria-hidden="true" />
-              <span>
-                {onboardingProfile?.username ? t("بروفايلي") : t("أضف يوزر")}
-              </span>
-            </button>
-            <button
-              ref={passportTriggerRef}
-              className={styles.headerPrivacy}
-              type="button"
-              onClick={() => setPassportOpen(true)}
-              aria-label={t("فتح جواز سفر وَنَس")}
-              aria-haspopup="dialog"
-              aria-expanded={passportOpen}
-            >
-              <BookMarked size={16} />
-              <span>{t("جواز وَنَس")}</span>
-            </button>
+            {!isChatView && (
+              <>
+                <button
+                  ref={profileTriggerRef}
+                  className={`${styles.headerPrivacy} ${styles.headerProfile}`}
+                  type="button"
+                  onClick={() => {
+                    setPassportOpen(false);
+                    setProfileOpen(true);
+                  }}
+                  aria-label={t("فتح بروفايل وَنَس")}
+                  aria-haspopup="dialog"
+                  aria-expanded={profileOpen}
+                  title={t("بروفايل وَنَس")}
+                >
+                  <UserRound size={16} aria-hidden="true" />
+                  <span>
+                    {onboardingProfile?.username ? t("بروفايلي") : t("أضف يوزر")}
+                  </span>
+                </button>
+                <button
+                  ref={passportTriggerRef}
+                  className={styles.headerPrivacy}
+                  type="button"
+                  onClick={() => setPassportOpen(true)}
+                  aria-label={t("فتح جواز سفر وَنَس")}
+                  aria-haspopup="dialog"
+                  aria-expanded={passportOpen}
+                >
+                  <BookMarked size={16} />
+                  <span>{t("جواز وَنَس")}</span>
+                </button>
+              </>
+            )}
             <ThemeToggle className={styles.headerThemeToggle} />
             {isChatView && (
               <div className={styles.chatToolsWrap} ref={chatToolsRef}>
@@ -2756,17 +3036,6 @@ function WanasExperience({
                       <BookOpen size={17} aria-hidden="true" />
                       <span>{t("من دفتر وَنَس")}</span>
                     </Link>
-                    <button
-                      type="button"
-                      className={styles.chatToolsItem}
-                      onClick={() => {
-                        setChatToolsOpen(false);
-                        setPassportOpen(true);
-                      }}
-                    >
-                      <BookMarked size={17} aria-hidden="true" />
-                      <span>{t("جواز وَنَس")}</span>
-                    </button>
                     <div className={styles.chatToolsTheme}>
                       <ThemeToggle
                         showLabel
@@ -3854,14 +4123,16 @@ function WanasExperience({
         )}
       </footer>
 
-      <PassportPanel
-        open={passportOpen}
-        data={passportData}
-        loaded={passportLoaded}
-        storageError={passportStorageError}
-        onClose={closePassport}
-        onReset={resetPassport}
-      />
+      {!isChatView && (
+        <PassportPanel
+          open={passportOpen}
+          data={passportData}
+          loaded={passportLoaded}
+          storageError={passportStorageError}
+          onClose={closePassport}
+          onReset={resetPassport}
+        />
+      )}
 
       {peerProfileOpen && peerProfile && (
         <div className={styles.modalBackdrop}>
@@ -3870,6 +4141,7 @@ function WanasExperience({
             id="peer-profile-dialog"
             role="dialog"
             aria-modal="true"
+            aria-busy={peerPassportLoading}
             aria-labelledby="peer-profile-title"
             aria-describedby="peer-profile-description"
           >
@@ -3886,28 +4158,143 @@ function WanasExperience({
               <UserRound size={22} />
             </span>
             <span className={styles.peerProfileEyebrow}>
-              {t("ملف الطرف الآخر")}
+              {t("باسبور المحادثة")}
             </span>
             <h2 id="peer-profile-title">
-              {peerProfile.displayName ?? t("محادثة مجهولة")}
+              {peerDisplayName ?? t("مستخدم مجهول")}
+              {peerStarred && (
+                <Star
+                  className={styles.goldStar}
+                  size={18}
+                  fill="currentColor"
+                  aria-label={t("حاصل على النجمة الذهبية")}
+                />
+              )}
             </h2>
             <p className={styles.peerProfileUsername} dir="ltr">
-              @{peerProfile.username ?? t("اليوزر غير متاح")}
+              {peerUsername ? `@${peerUsername}` : t("بدون يوزر")}
             </p>
-            <dl className={styles.peerPassportDetail}>
-              <div>
-                <dt>{t("رقم الباسبور")}</dt>
-                <dd>{peerProfile.passportNumber ?? t("غير متاح")}</dd>
+            <span className={styles.peerPassportStatus}>
+              {peerPassportLoading
+                ? t("جارٍ تحميل الباسبور...")
+                : peerChatPassport?.is_registered
+                  ? t("ملف مسجل")
+                  : t("مستخدم مجهول")}
+            </span>
+
+            {peerPassportLoading ? (
+              <div
+                className={styles.peerPassportLoading}
+                role="status"
+                aria-label={t("جارٍ تحميل الباسبور...")}
+              >
+                <span className={styles.peerPassportSkeleton} />
+                <span className={styles.peerPassportSkeleton} />
+                <span className={styles.peerPassportSkeleton} />
+                <span className={styles.peerPassportSkeleton} />
               </div>
-            </dl>
+            ) : peerPassportError ? (
+              <div className={styles.peerPassportEmpty} role="alert">
+                <p>{t("تعذّر تحميل باسبور المحادثة.")}</p>
+                <button
+                  type="button"
+                  className={styles.peerPassportRetry}
+                  onClick={() => {
+                    setPeerPassportError(false);
+                    setPeerPassportLoading(true);
+                    setPeerPassportRetry((retry) => retry + 1);
+                  }}
+                >
+                  {t("إعادة المحاولة")}
+                </button>
+              </div>
+            ) : peerChatPassport ? (
+              <>
+                <div className={styles.peerPassportCountry}>
+                  <CountryFlag code={peerChatPassport.country_code} />
+                  <span>{t("الدولة")}</span>
+                  <strong>
+                    {peerChatPassport.country_code
+                      ? getCountryDisplayName(
+                          peerChatPassport.country_code,
+                          locale,
+                          t,
+                        )
+                      : t("البلد غير متاح")}
+                  </strong>
+                </div>
+
+                <div className={styles.peerPassportStats}>
+                  {[
+                    {
+                      label: "أشخاص مختلفون",
+                      value: peerChatPassport.total_chats_count,
+                    },
+                    {
+                      label: "محادثات اليوم",
+                      value: peerChatPassport.chats_today,
+                    },
+                    {
+                      label: "آخر ٧ أيام",
+                      value: peerChatPassport.chats_last_7d,
+                    },
+                    {
+                      label: "آخر ٣٠ يومًا",
+                      value: peerChatPassport.chats_last_30d,
+                    },
+                  ].map((stat) => (
+                    <div className={styles.peerPassportStat} key={stat.label}>
+                      <strong>
+                        {numberFormatter(locale).format(stat.value)}
+                      </strong>
+                      <span>{t(stat.label)}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <section className={styles.peerPassportCountries}>
+                  <h3>{t("أكثر الدول التي تواصل معها")}</h3>
+                  {peerChatPassport.top_countries.length === 0 ? (
+                    <p className={styles.peerPassportEmptyText}>
+                      {t("لا توجد محادثات سابقة بعد.")}
+                    </p>
+                  ) : (
+                    <ul>
+                      {peerChatPassport.top_countries.map((entry) => (
+                        <li key={entry.country_code}>
+                          <span className={styles.peerPassportCountryName}>
+                            <CountryFlag code={entry.country_code} />
+                            <span>
+                              {getCountryDisplayName(
+                                entry.country_code,
+                                locale,
+                                t,
+                              )}
+                            </span>
+                          </span>
+                          <strong>
+                            {numberFormatter(locale).format(entry.count)}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </>
+            ) : (
+              <p className={styles.peerPassportEmptyText}>
+                {t("لا توجد بيانات سابقة متاحة.")}
+              </p>
+            )}
+
             <p id="peer-profile-description" className={styles.peerProfileNote}>
-              {t("تظهر هنا المعلومات التي شاركها الطرف الآخر في هذه المحادثة فقط.")}
+              {t("لا نعرض عنوان IP أو أي بيانات خاصة في الباسبور.")}
             </p>
           </section>
         </div>
       )}
 
-      {profileOpen && (
+      {!isChatView && profileOpen && (
         <ProfilePanel
           open={profileOpen}
           profile={onboardingProfile}
@@ -4028,7 +4415,39 @@ export default function WanasApp({
     return () => window.clearTimeout(timer);
   }, []);
 
-  const completeOnboarding = useCallback((profile: OnboardingProfile) => {
+  const registerOnboardingProfile = useCallback(
+    async (
+      profile: OnboardingProfile,
+    ): Promise<"saved" | "username-taken" | "failed"> => {
+      try {
+        const response = await fetch("/api/onboarding", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            visitorId: getOrCreateVisitorId(),
+            gender: profile.gender,
+            ageRange: profile.age,
+            showName: profile.showName,
+            displayName: profile.displayName,
+            username: profile.username,
+            termsAccepted: true,
+          }),
+        });
+        if (response.status === 409) return "username-taken";
+        if (!response.ok) throw new Error("Visitor profile sync failed.");
+        return "saved";
+      } catch (syncError: unknown) {
+        console.error("Could not sync visitor profile", syncError);
+        return "failed";
+      }
+    },
+    [],
+  );
+
+  const completeOnboarding = useCallback((
+    profile: OnboardingProfile,
+    profileSaved: boolean,
+  ) => {
     const profileWithVisitorId = {
       ...profile,
       visitorId: getOrCreateVisitorId(),
@@ -4040,29 +4459,9 @@ export default function WanasApp({
       !saveResult.completionSaved ||
         (profile.showName && !saveResult.profileSaved),
     );
+    setProfileSyncWarning(!profileSaved);
     setAnimateInitialEntry(true);
     setOnboardingState("ready");
-    void fetch("/api/onboarding", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        visitorId: profileWithVisitorId.visitorId,
-        gender: profileWithVisitorId.gender,
-        ageRange: profileWithVisitorId.age,
-        showName: profileWithVisitorId.showName,
-        displayName: profileWithVisitorId.displayName,
-        username: profileWithVisitorId.username,
-        termsAccepted: true,
-      }),
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error("Visitor profile sync failed.");
-        setProfileSyncWarning(false);
-      })
-      .catch((syncError: unknown) => {
-        console.error("Could not sync visitor profile", syncError);
-        setProfileSyncWarning(true);
-      });
   }, []);
 
   const updateOnboardingProfile = useCallback(
@@ -4091,6 +4490,7 @@ export default function WanasApp({
     return (
       <Onboarding
         onComplete={completeOnboarding}
+        onRegisterProfile={registerOnboardingProfile}
         initialCountry={initialCountry}
       />
     );

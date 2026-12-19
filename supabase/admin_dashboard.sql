@@ -1384,6 +1384,7 @@ begin
       profile.show_name,
       profile.display_name,
       profile.username,
+      profile.is_starred,
       profile.terms_accepted_at,
       profile.created_at,
       profile.updated_at,
@@ -1446,6 +1447,7 @@ begin
         'show_name', paged.show_name,
         'display_name', paged.display_name,
         'username', paged.username,
+        'is_starred', coalesce(paged.is_starred, false),
         'terms_accepted_at', paged.terms_accepted_at,
         'created_at', paged.created_at,
         'updated_at', paged.updated_at
@@ -1473,6 +1475,52 @@ comment on function public.admin_list_visitor_profiles(
   text, text, text, text, text, integer, integer
 ) is
   'Lists visitor profile fields for active admins with can_view_visitor_profiles; IP is included only with can_ban_ips.';
+
+create or replace function public.admin_set_visitor_star(
+  p_visitor_id uuid,
+  p_is_starred boolean
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_updated boolean;
+begin
+  if not public.has_admin_permission('can_view_visitor_profiles') then
+    raise exception using
+      errcode = '42501',
+      message = 'Visitor profile management permission required.';
+  end if;
+
+  update public.visitor_profiles
+  set is_starred = p_is_starred,
+      updated_at = now()
+  where visitor_id = p_visitor_id
+  returning true into v_updated;
+
+  if coalesce(v_updated, false) then
+    insert into public.admin_audit_logs (
+      admin_id, action, target_type, target_id, details
+    )
+    values (
+      (select auth.uid()),
+      case when p_is_starred then 'award_star' else 'revoke_star' end,
+      'visitor_profile',
+      p_visitor_id::text,
+      jsonb_build_object('is_starred', p_is_starred)
+    );
+  end if;
+
+  return coalesce(v_updated, false);
+end;
+$$;
+
+revoke all on function public.admin_set_visitor_star(uuid, boolean)
+  from public, anon, authenticated;
+grant execute on function public.admin_set_visitor_star(uuid, boolean)
+  to authenticated;
 
 create or replace function public.admin_get_activity_analytics()
 returns table (
@@ -2160,6 +2208,8 @@ revoke all on function public.admin_get_dashboard_stats() from public, anon, aut
 revoke all on function public.admin_list_visitor_profiles(
   text, text, text, text, text, integer, integer
 ) from public, anon, authenticated;
+revoke all on function public.admin_set_visitor_star(uuid, boolean)
+  from public, anon, authenticated;
 revoke all on function public.admin_get_activity_analytics()
   from public, anon, authenticated;
 revoke all on function public.admin_list_reports(text) from public, anon, authenticated;
@@ -2181,6 +2231,8 @@ grant execute on function public.admin_get_dashboard_stats() to authenticated;
 grant execute on function public.admin_list_visitor_profiles(
   text, text, text, text, text, integer, integer
 ) to authenticated;
+grant execute on function public.admin_set_visitor_star(uuid, boolean)
+  to authenticated;
 grant execute on function public.admin_get_activity_analytics()
   to authenticated;
 grant execute on function public.admin_list_reports(text) to authenticated;

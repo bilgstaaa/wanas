@@ -80,6 +80,9 @@ redacted from the administrator activity log, including existing log entries
 when `supabase/admin_dashboard.sql` is reapplied. Visitor profile and network
 tables remain service-role-only for direct access; the dashboard uses a
 permission-checked RPC and only includes IP values for `can_ban_ips`.
+Admins with `can_view_visitor_profiles` can grant or remove a gold star from
+any listed visitor profile. These changes are recorded in the admin audit log;
+only the public star status is shared with a matched chat partner.
 
 ## Learn More
 

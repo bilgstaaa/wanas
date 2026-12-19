@@ -113,7 +113,10 @@ export default function ProfilePanel({
       setFeedback(null);
 
       const normalizedName = displayName.trim();
-      const normalizedUsername = username.trim().replace(/^@+/, "");
+      const normalizedUsername = username
+        .trim()
+        .replace(/^@+/, "")
+        .toLowerCase();
       if (
         normalizedName.length < 2 ||
         normalizedName.length > 40 ||
@@ -332,12 +335,16 @@ export default function ProfilePanel({
                     <span aria-hidden="true">@</span>
                     <input
                       autoComplete="username"
+                      autoCapitalize="none"
                       maxLength={24}
                       minLength={3}
                       pattern={ONBOARDING_USERNAME_PATTERN.source}
+                      spellCheck={false}
                       value={username}
                       onChange={(event) =>
-                        setUsername(event.target.value.replace(/^@+/, ""))
+                        setUsername(
+                          event.target.value.replace(/^@+/, "").toLowerCase(),
+                        )
                       }
                       readOnly={Boolean(profile.username)}
                       required
@@ -347,7 +354,9 @@ export default function ProfilePanel({
                   <small id="profile-username-help">
                     {profile.username
                       ? t("اسم المستخدم لا يمكن تغييره الآن.")
-                      : t("3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية.")}
+                      : t(
+                          "3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية فقط، من دون نقاط أو مسافات.",
+                        )}
                   </small>
                 </label>
 

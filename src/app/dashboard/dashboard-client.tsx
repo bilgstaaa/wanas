@@ -26,6 +26,7 @@ import {
   Save,
   ScrollText,
   Shield,
+  Star,
   TriangleAlert,
   ShieldCheck,
   Trash2,
@@ -90,6 +91,12 @@ type ActivityDay =
 type VisitorProfilePage =
   Database["public"]["Functions"]["admin_list_visitor_profiles"]["Returns"];
 type VisitorProfileEntry = VisitorProfilePage["profiles"][number];
+type VisitorProfilePayloadEntry = Omit<VisitorProfileEntry, "is_starred"> & {
+  is_starred?: boolean | null;
+};
+type VisitorProfilePayload = Omit<VisitorProfilePage, "profiles"> & {
+  profiles: VisitorProfilePayloadEntry[];
+};
 type WanasTreePayload =
   Database["public"]["Functions"]["admin_get_wanas_tree"]["Returns"];
 type WanasTreeBranch = WanasTreePayload["branches"][number];
@@ -125,6 +132,10 @@ type DashboardLoadError = {
   message: string;
   diagnostic: string;
 };
+type DashboardRpcDiagnostic = {
+  name: string;
+  data: unknown;
+};
 
 const VISITOR_PAGE_SIZE = 30;
 const VISITOR_AGE_RANGES: Exclude<VisitorAgeFilter, "all">[] = [
@@ -158,6 +169,10 @@ function getDashboardErrorDetails(error: unknown) {
     const value = Reflect.get(error, key);
     return typeof value === "string" ? value : "";
   };
+  const rawStatus =
+    typeof error === "object" && error !== null
+      ? Reflect.get(error, "status")
+      : undefined;
 
   return {
     code: getText("code"),
@@ -165,6 +180,12 @@ function getDashboardErrorDetails(error: unknown) {
     details: getText("details"),
     hint: getText("hint"),
     name: getText("name") || (error instanceof Error ? error.name : ""),
+    status:
+      typeof rawStatus === "number" && Number.isFinite(rawStatus)
+        ? String(rawStatus)
+        : typeof rawStatus === "string"
+          ? rawStatus
+          : "",
   };
 }
 
@@ -183,56 +204,95 @@ function getAdminVerificationErrorMessage(error: unknown) {
   return "تعذّر التحقق من صلاحيات لوحة الإدارة. تحقّق من تشخيص Supabase في وحدة التحكم.";
 }
 
-function getVisitorProfilesErrorMessage(error: unknown): DashboardLoadError {
-  const { code, message } = getDashboardErrorDetails(error);
+function getVisitorProfilesErrorMessage(
+  error: unknown,
+  diagnostic: string,
+): DashboardLoadError {
+  const { code, message, status } = getDashboardErrorDetails(error);
   const normalizedMessage = message.toLowerCase();
 
   if (isMissingSupabaseObject(error)) {
     return {
       message: "ملفات الزوار غير مهيّأة. طبّق supabase/visitor_profiles.sql ثم supabase/admin_dashboard.sql.",
-      diagnostic: getDashboardErrorDiagnostic(error),
+      diagnostic,
     };
   }
 
   if (
     code === "42501" ||
+    status === "401" ||
+    status === "403" ||
     normalizedMessage.includes("permission denied") ||
     normalizedMessage.includes("visitor profile viewing permission required")
   ) {
     return {
       message: "صلاحية عرض ملفات الزوار مرفوضة. فعّل can_view_visitor_profiles لحساب المشرف.",
-      diagnostic: getDashboardErrorDiagnostic(error),
+      diagnostic,
     };
   }
 
   if (/failed to fetch|fetch failed|network/i.test(normalizedMessage)) {
     return {
       message: "تعذّر الاتصال بـ Supabase. تحقق من الشبكة وحالة الخدمة.",
-      diagnostic: getDashboardErrorDiagnostic(error),
+      diagnostic,
     };
   }
 
   return {
     message: "تعذّر تحميل ملفات الزوار. تحقّق من قاعدة البيانات وصلاحية المشرف ثم أعد المحاولة.",
-    diagnostic: getDashboardErrorDiagnostic(error),
+    diagnostic,
   };
 }
 
-function getDashboardErrorDiagnostic(error: unknown) {
-  const { code, message, details, hint } = getDashboardErrorDetails(error);
-  return [
+function getDashboardErrorDiagnostic(
+  error: unknown,
+  rpcDiagnostic?: DashboardRpcDiagnostic,
+) {
+  const { code, message, details, hint, status } =
+    getDashboardErrorDetails(error);
+  const diagnostic = [
     code && `code=${code}`,
     message,
     details,
     hint,
-  ]
+  ];
+
+  if (rpcDiagnostic && process.env.NODE_ENV === "development") {
+    diagnostic.push(
+      `rpc=${rpcDiagnostic.name}`,
+      `status=${status || "unavailable"}`,
+      `rpc_code=${code || "unavailable"}`,
+      `data_shape=${getDashboardRpcDataShape(rpcDiagnostic.data)}`,
+    );
+  }
+
+  return diagnostic
     .filter(Boolean)
     .join(" | ")
     .replace(/\s+/g, " ")
-    .slice(0, 320);
+    .slice(0, 640);
 }
 
-function isVisitorProfilesPayload(value: unknown): value is VisitorProfilePage {
+function getDashboardRpcDataShape(data: unknown) {
+  const describeKeys = (value: unknown) =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? `[${Object.keys(value).sort().slice(0, 20).join(",")}]`
+      : "unavailable";
+
+  if (data === null) return "null";
+  if (Array.isArray(data)) {
+    return `array(length=${data.length},item_keys=${describeKeys(data[0])})`;
+  }
+  if (typeof data !== "object") return typeof data;
+
+  const profiles = Reflect.get(data, "profiles");
+  const profilesShape = Array.isArray(profiles)
+    ? `profiles=array(length=${profiles.length},item_keys=${describeKeys(profiles[0])})`
+    : `profiles=${profiles === undefined ? "missing" : typeof profiles}`;
+  return `object(keys=${describeKeys(data)},${profilesShape})`;
+}
+
+function isVisitorProfilesPayload(value: unknown): value is VisitorProfilePayload {
   if (
     typeof value !== "object" ||
     value === null ||
@@ -267,6 +327,9 @@ function isVisitorProfilesPayload(value: unknown): value is VisitorProfilePage {
         profile.display_name === null) &&
       "username" in profile &&
       (typeof profile.username === "string" || profile.username === null) &&
+      (!("is_starred" in profile) ||
+        typeof profile.is_starred === "boolean" ||
+        profile.is_starred === null) &&
       "terms_accepted_at" in profile &&
       typeof profile.terms_accepted_at === "string" &&
       Number.isFinite(Date.parse(profile.terms_accepted_at)) &&
@@ -291,23 +354,30 @@ function isMissingSupabaseObject(error: unknown) {
 }
 
 function isExpectedDashboardReadError(error: unknown) {
-  const { code, message, name } = getDashboardErrorDetails(error);
+  const { code, message, name, status } = getDashboardErrorDetails(error);
   return (
     !getDashboardErrorDiagnostic(error) ||
     isMissingSupabaseObject(error) ||
     ["42501", "PGRST301", "401", "403"].includes(code) ||
+    ["401", "403"].includes(status) ||
     name === "AbortError" ||
     message.includes("استجابة دالة شجرة وَنَس غير صالحة") ||
     /permission denied|failed to fetch|fetch failed|network/i.test(message)
   );
 }
 
-function logUnexpectedDashboardReadError(context: string, error: unknown) {
+function logUnexpectedDashboardReadError(
+  context: string,
+  error: unknown,
+  diagnostic?: string,
+) {
   if (isExpectedDashboardReadError(error)) return;
 
   console.error(
     context,
-    getDashboardErrorDiagnostic(error) || "Supabase returned no error details.",
+    diagnostic ||
+      getDashboardErrorDiagnostic(error) ||
+      "Supabase returned no error details.",
   );
 }
 
@@ -753,6 +823,9 @@ export default function DashboardClient() {
     useState<DashboardLoadError | null>(null);
   const [visitorProfilesTotal, setVisitorProfilesTotal] = useState(0);
   const [visitorProfilesFiltered, setVisitorProfilesFiltered] = useState(0);
+  const [savingVisitorStarId, setSavingVisitorStarId] = useState<string | null>(
+    null,
+  );
   const [visitorSearchDraft, setVisitorSearchDraft] = useState("");
   const [visitorSearch, setVisitorSearch] = useState("");
   const [visitorAccountFilter, setVisitorAccountFilter] =
@@ -776,6 +849,7 @@ export default function DashboardClient() {
   const termsRequestRef = useRef(0);
   const blockedTermsRequestRef = useRef(0);
   const visitorProfilesRequestRef = useRef(0);
+  const visitorStarMutationRef = useRef(false);
   const messagesRequestRef = useRef(0);
   const treeRequestRef = useRef(0);
   const treeLoadedRef = useRef(false);
@@ -1047,7 +1121,17 @@ export default function DashboardClient() {
           { p_search: search.trim() || null, p_status: filter },
         );
         if (error) throw error;
-        if (requestId === roomsRequestRef.current) setChatRooms(data);
+        if (data.some((room) => !Number.isFinite(Date.parse(room.expires_at)))) {
+          throw new Error(
+            "Chat room expiration was not returned; apply supabase/chat_ttl.sql.",
+          );
+        }
+        if (requestId === roomsRequestRef.current) {
+          const now = Date.now();
+          setChatRooms(
+            data.filter((room) => Date.parse(room.expires_at) > now),
+          );
+        }
       } catch (error) {
         logUnexpectedDashboardReadError("Could not load chat rooms", error);
         if (requestId === roomsRequestRef.current) {
@@ -1060,6 +1144,52 @@ export default function DashboardClient() {
     },
     [canViewChats],
   );
+
+  useEffect(() => {
+    if (chatRooms.length === 0) return;
+
+    const expirations = chatRooms
+      .map((room) => Date.parse(room.expires_at))
+      .filter(Number.isFinite);
+    if (expirations.length === 0) return;
+
+    const nextExpiry = Math.min(...expirations);
+    const timeout = window.setTimeout(() => {
+      const now = Date.now();
+      const expiredRoomIds = new Set(
+        chatRooms
+          .filter((room) => Date.parse(room.expires_at) <= now)
+          .map((room) => room.room_id),
+      );
+      setChatRooms((current) =>
+        current.filter((room) => Date.parse(room.expires_at) > now),
+      );
+
+      if (selectedRoom && expiredRoomIds.has(selectedRoom.room_id)) {
+        messagesRequestRef.current += 1;
+        setSelectedRoom(null);
+        setSelectedRoomMessages([]);
+        setSelectedRoomIps([]);
+        setSelectedRoomLoading(false);
+      }
+    }, Math.max(0, nextExpiry - Date.now()));
+
+    return () => window.clearTimeout(timeout);
+  }, [chatRooms, selectedRoom]);
+
+  useEffect(() => {
+    if (!reviewRoom?.room_expires_at) return;
+    const expiresAt = Date.parse(reviewRoom.room_expires_at);
+    if (!Number.isFinite(expiresAt)) return;
+
+    const timeout = window.setTimeout(() => {
+      messagesRequestRef.current += 1;
+      setReviewMessages([]);
+      setReviewLoading(false);
+    }, Math.max(0, expiresAt - Date.now()));
+
+    return () => window.clearTimeout(timeout);
+  }, [reviewRoom]);
 
   const loadBannedIps = useCallback(async () => {
     if (!canBanIps) return;
@@ -1144,6 +1274,8 @@ export default function DashboardClient() {
   const loadVisitorProfiles = useCallback(async () => {
     if (!canViewVisitorProfiles) return;
 
+    const rpcName = "admin_list_visitor_profiles";
+    let rpcData: unknown = null;
     const requestId = ++visitorProfilesRequestRef.current;
     const sort = VISITOR_SORT_OPTIONS[visitorSort];
     setVisitorProfilesLoading(true);
@@ -1151,7 +1283,7 @@ export default function DashboardClient() {
 
     try {
       const { data, error } = await getSupabaseClient().rpc(
-        "admin_list_visitor_profiles",
+        rpcName,
         {
           p_search: visitorSearch || null,
           p_account_type: visitorAccountFilter,
@@ -1162,24 +1294,49 @@ export default function DashboardClient() {
           p_offset: visitorPage * VISITOR_PAGE_SIZE,
         },
       );
+      rpcData = data;
       if (error) throw error;
+      if (
+        data === null ||
+        data === undefined ||
+        (Array.isArray(data) && data.length === 0)
+      ) {
+        if (requestId === visitorProfilesRequestRef.current) {
+          setVisitorProfiles([]);
+          setVisitorProfilesTotal(0);
+          setVisitorProfilesFiltered(0);
+        }
+        return;
+      }
       if (!isVisitorProfilesPayload(data)) {
         throw new Error("Visitor profile RPC returned an invalid response.");
       }
 
       if (requestId === visitorProfilesRequestRef.current) {
-        setVisitorProfiles(data.profiles);
+        setVisitorProfiles(
+          data.profiles.map((profile) => ({
+            ...profile,
+            is_starred: profile.is_starred ?? false,
+          })),
+        );
         setVisitorProfilesTotal(data.total_count);
         setVisitorProfilesFiltered(data.filtered_count);
       }
     } catch (error) {
       if (requestId !== visitorProfilesRequestRef.current) return;
+      const diagnostic = getDashboardErrorDiagnostic(error, {
+        name: rpcName,
+        data: rpcData,
+      });
       logUnexpectedDashboardReadError(
         "Could not load visitor profiles",
         error,
+        diagnostic,
       );
       setVisitorProfiles([]);
-      setVisitorProfilesError(getVisitorProfilesErrorMessage(error));
+      setVisitorProfilesError(
+        getVisitorProfilesErrorMessage(error, diagnostic),
+      );
     } finally {
       if (requestId === visitorProfilesRequestRef.current) {
         setVisitorProfilesLoading(false);
@@ -1193,6 +1350,66 @@ export default function DashboardClient() {
     visitorSearch,
     visitorSort,
   ]);
+
+  const setVisitorStar = useCallback(
+    async (profile: VisitorProfileEntry) => {
+      if (!canViewVisitorProfiles || visitorStarMutationRef.current) return;
+
+      visitorStarMutationRef.current = true;
+      setSavingVisitorStarId(profile.visitor_id);
+      setMessage("");
+      const rpcName = "admin_set_visitor_star";
+      try {
+        const { data, error } = await getSupabaseClient().rpc(
+          rpcName,
+          {
+            p_visitor_id: profile.visitor_id,
+            p_is_starred: !profile.is_starred,
+          },
+        );
+        if (error) throw error;
+        if (!data) {
+          setMessage("ملف الزائر غير موجود أو تغيّر قبل حفظ النجمة.");
+          setMessageIsError(true);
+          await loadVisitorProfiles();
+          return;
+        }
+
+        setVisitorProfiles((current) =>
+          current.map((entry) =>
+            entry.visitor_id === profile.visitor_id
+              ? {
+                  ...entry,
+                  is_starred: !profile.is_starred,
+                  updated_at: new Date().toISOString(),
+                }
+              : entry,
+          ),
+        );
+        setMessage(
+          profile.is_starred
+            ? "تم سحب النجمة الذهبية من المستخدم."
+            : "تم منح النجمة الذهبية للمستخدم.",
+        );
+        setMessageIsError(false);
+      } catch (error) {
+        const diagnostic = getDashboardErrorDiagnostic(error, {
+          name: rpcName,
+          data: null,
+        });
+        console.error(
+          "Could not update visitor star status",
+          diagnostic || "No error details were available.",
+        );
+        setMessage("تعذّر تغيير النجمة الذهبية للمستخدم.");
+        setMessageIsError(true);
+      } finally {
+        visitorStarMutationRef.current = false;
+        setSavingVisitorStarId(null);
+      }
+    },
+    [canViewVisitorProfiles, loadVisitorProfiles],
+  );
 
   const readChatMessages = useCallback(
     async (roomId: string) => {
@@ -2056,8 +2273,16 @@ export default function DashboardClient() {
   const reviewConversation = async (report: ReportEntry) => {
     setReviewRoom(report);
     setReviewMessages([]);
-    setReviewLoading(true);
     setMessage("");
+    const roomExpiresAt = report.room_expires_at
+      ? Date.parse(report.room_expires_at)
+      : Number.NaN;
+    if (!Number.isFinite(roomExpiresAt)) {
+      setReviewLoading(false);
+      return;
+    }
+
+    setReviewLoading(true);
     const requestId = ++messagesRequestRef.current;
     try {
       const { data: messages, error } = await getSupabaseClient().rpc(
@@ -3769,10 +3994,22 @@ export default function DashboardClient() {
                   >
                     <header className={styles.visitorCardHeader}>
                       <div className={styles.visitorIdentity}>
-                        <strong>
-                          {profile.display_name ??
-                            translateDashboard("لم يحدد اسمًا ظاهرًا")}
-                        </strong>
+                        <span className={styles.visitorNameWithStar}>
+                          <strong>
+                            {profile.display_name ??
+                              translateDashboard("لم يحدد اسمًا ظاهرًا")}
+                          </strong>
+                          {profile.is_starred && (
+                            <Star
+                              className={styles.visitorStarBadge}
+                              size={16}
+                              fill="currentColor"
+                              aria-label={translateDashboard(
+                                "حاصل على النجمة الذهبية",
+                              )}
+                            />
+                          )}
+                        </span>
                         {profile.username ? (
                           <bdi className={styles.visitorUsername} dir="ltr">
                             @{profile.username}
@@ -3783,17 +4020,54 @@ export default function DashboardClient() {
                           </span>
                         )}
                       </div>
-                      <span
-                        className={`${styles.statusBadge} ${
-                          profile.show_name
-                            ? styles.statusActive
-                            : styles.statusInactive
-                        }`}
-                      >
-                        {profile.show_name
-                          ? translateDashboard("الاسم ظاهر")
-                          : translateDashboard("الاسم مخفي")}
-                      </span>
+                      <div className={styles.visitorCardActions}>
+                        <span
+                          className={`${styles.statusBadge} ${
+                            profile.show_name
+                              ? styles.statusActive
+                              : styles.statusInactive
+                          }`}
+                        >
+                          {profile.show_name
+                            ? translateDashboard("الاسم ظاهر")
+                            : translateDashboard("الاسم مخفي")}
+                        </span>
+                        <button
+                          className={`${styles.visitorStarButton} ${
+                            profile.is_starred
+                              ? styles.visitorStarButtonActive
+                              : ""
+                          }`}
+                          type="button"
+                          aria-pressed={profile.is_starred}
+                          aria-label={translateDashboard(
+                            profile.is_starred
+                              ? "سحب النجمة الذهبية من المستخدم"
+                              : "منح نجمة ذهبية للمستخدم",
+                          )}
+                          disabled={savingVisitorStarId !== null}
+                          onClick={() => void setVisitorStar(profile)}
+                        >
+                          {savingVisitorStarId === profile.visitor_id ? (
+                            <LoaderCircle
+                              className={styles.spinner}
+                              size={15}
+                            />
+                          ) : (
+                            <Star
+                              size={15}
+                              fill={
+                                profile.is_starred ? "currentColor" : "none"
+                              }
+                            />
+                          )}
+                          {translateDashboard(
+                            profile.is_starred
+                              ? "إلغاء النجمة الذهبية"
+                              : "منح نجمة ذهبية",
+                          )}
+                        </button>
+                      </div>
                     </header>
 
                     <dl className={styles.visitorFacts}>

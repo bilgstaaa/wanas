@@ -25,6 +25,21 @@ function getClientIp(request: Request): string | null {
   return firstForwardedIp && isIP(firstForwardedIp) ? firstForwardedIp : null;
 }
 
+function getEdgeCountryCode(request: Request): string | null {
+  for (const headerName of ["x-vercel-ip-country", "cf-ipcountry"]) {
+    const countryCode = request.headers.get(headerName)?.trim().toUpperCase();
+    if (
+      countryCode &&
+      /^[A-Z]{2}$/.test(countryCode) &&
+      countryCode !== "XX" &&
+      countryCode !== "T1"
+    ) {
+      return countryCode;
+    }
+  }
+  return null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -115,7 +130,9 @@ export async function POST(request: Request) {
   const normalizedDisplayName =
     typeof displayName === "string" ? displayName.trim() : null;
   const normalizedUsername =
-    typeof username === "string" ? username.trim().replace(/^@+/, "") : null;
+    typeof username === "string"
+      ? username.trim().replace(/^@+/, "").toLowerCase()
+      : null;
   const validOptionalName =
     showName === true &&
     normalizedDisplayName !== null &&
@@ -173,6 +190,18 @@ export async function POST(request: Request) {
       return errorResponse("تعذّر حفظ ملف الزائر على الخادم.", 500);
     }
 
+    const countryCode = getEdgeCountryCode(request);
+    if (countryCode) {
+      const { error: countryError } = await supabase
+        .from("visitor_profiles")
+        .update({ country_code: countryCode })
+        .eq("visitor_id", visitorId);
+      if (countryError) {
+        console.error("Could not save visitor country", countryError.code);
+        return errorResponse("تعذّر حفظ بلد ملف الزائر على الخادم.", 500);
+      }
+    }
+
     return Response.json(
       { saved: true },
       { headers: { "Cache-Control": "no-store" } },
@@ -217,7 +246,9 @@ export async function PATCH(request: Request) {
   const normalizedDisplayName =
     typeof displayName === "string" ? displayName.trim() : "";
   const normalizedUsername =
-    typeof username === "string" ? username.trim().replace(/^@+/, "") : "";
+    typeof username === "string"
+      ? username.trim().replace(/^@+/, "").toLowerCase()
+      : "";
 
   if (
     typeof visitorId !== "string" ||
@@ -263,6 +294,18 @@ export async function PATCH(request: Request) {
       return errorResponse("تعذّر تحديث ملف الزائر على الخادم.", 500);
     }
     if (!updated) return errorResponse("ملف الزائر غير موجود.", 404);
+
+    const countryCode = getEdgeCountryCode(request);
+    if (countryCode) {
+      const { error: countryError } = await supabase
+        .from("visitor_profiles")
+        .update({ country_code: countryCode })
+        .eq("visitor_id", visitorId);
+      if (countryError) {
+        console.error("Could not update visitor country", countryError.code);
+        return errorResponse("تعذّر تحديث بلد ملف الزائر على الخادم.", 500);
+      }
+    }
 
     return Response.json(
       { saved: true },

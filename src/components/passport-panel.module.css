@@ -759,6 +759,31 @@
   color: var(--danger);
 }
 
+:global(html[data-theme="dark"]) .dialog .resetArea {
+  border-color: rgb(240 148 131 / 25%);
+  background: linear-gradient(
+    145deg,
+    rgb(220 38 38 / 8%),
+    var(--bg-card)
+  );
+}
+
+:global(html[data-theme="dark"]) .dialog .resetButton {
+  border-color: rgb(240 148 131 / 38%);
+  background: rgb(240 148 131 / 7%);
+  color: var(--danger);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+:global(html[data-theme="dark"]) .dialog .resetButton:hover {
+  border-color: rgb(240 148 131 / 58%);
+  background: rgb(240 148 131 / 14%);
+  color: #ffb1a3;
+}
+
 :global(html[data-theme="dark"]) .dialog .geographyNotice {
   border-color: rgb(232 199 126 / 28%);
   background: var(--surface-warning);

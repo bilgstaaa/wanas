@@ -116,6 +116,8 @@ function OnboardingFlow({
   const [country, setCountry] = useState<MatchCountry>(initialCountry);
   const [validationMessage, setValidationMessage] = useState("");
   const [cinematicIndex, setCinematicIndex] = useState(0);
+  const [showWelcome, setShowWelcome] = useState(!draft);
+  const [isWelcomeLeaving, setIsWelcomeLeaving] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isEntering, setIsEntering] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -125,6 +127,7 @@ function OnboardingFlow({
   const usernameRef = useRef<HTMLInputElement | null>(null);
   const transitionTimer = useRef<number | null>(null);
   const entryTimer = useRef<number | null>(null);
+  const welcomeTimer = useRef<number | null>(null);
   const transitionInProgress = useRef(false);
   const enteringRef = useRef(false);
 
@@ -138,6 +141,9 @@ function OnboardingFlow({
       }
       if (entryTimer.current !== null) {
         window.clearTimeout(entryTimer.current);
+      }
+      if (welcomeTimer.current !== null) {
+        window.clearTimeout(welcomeTimer.current);
       }
     },
     [],
@@ -276,6 +282,12 @@ function OnboardingFlow({
   }, [step]);
 
   useEffect(() => {
+    if (!showWelcome) {
+      headingRef.current?.focus();
+    }
+  }, [showWelcome]);
+
+  useEffect(() => {
     if (step === 3 && showName && nameDetails) {
       displayNameRef.current?.focus();
     }
@@ -369,15 +381,82 @@ function OnboardingFlow({
     "الخصوصية والحماية",
   ][step];
 
+  const dismissWelcome = () => {
+    if (isWelcomeLeaving) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setShowWelcome(false);
+      return;
+    }
+
+    setIsWelcomeLeaving(true);
+    welcomeTimer.current = window.setTimeout(() => {
+      setShowWelcome(false);
+      welcomeTimer.current = null;
+    }, 420);
+  };
+
   return (
     <main
-      className={`${styles.screen} ${isEntering ? styles.screenEntering : ""}`}
+      className={`${styles.screen} ${
+        showWelcome ? styles.welcomeScreen : ""
+      } ${isEntering ? styles.screenEntering : ""}`}
       dir={locale === "ar" ? "rtl" : "ltr"}
       lang={locale}
       aria-label={t("الشاشة الافتتاحية")}
       aria-busy={isEntering || undefined}
     >
       <div className={styles.ambientGlow} aria-hidden="true" />
+      {showWelcome ? (
+        <section
+          className={`${styles.welcomeStage} ${
+            isWelcomeLeaving ? styles.welcomeLeaving : ""
+          }`}
+          aria-labelledby="welcome-title"
+        >
+          <div className={styles.welcomeOrbit} aria-hidden="true" />
+          <button
+            className={styles.welcomeSkip}
+            type="button"
+            onClick={dismissWelcome}
+            disabled={isWelcomeLeaving}
+          >
+            {t("تخطي")}
+          </button>
+          <div className={styles.welcomeContent}>
+            <div className={styles.welcomeBrand} aria-label="وَنَس WANAS">
+              <span className={styles.welcomeWordmark}>
+                <strong>وَنَس</strong>
+                <span>WANAS</span>
+              </span>
+              <span className={styles.welcomeLogoMark}>
+                <Sparkles size={25} aria-hidden="true" />
+              </span>
+            </div>
+            <p className={styles.welcomeDescription}>
+              {t(
+                "مساحة هادئة تجمعك بأشخاص جدد.. بلا تعقيد، وبخصوصية كاملة",
+              )}
+            </p>
+            <h1 className={styles.welcomeQuestion} id="welcome-title">
+              {t("هل أنت جاهز للبدء؟")}
+            </h1>
+            <button
+              className={`${styles.primaryButton} ${styles.welcomeStart}`}
+              type="button"
+              onClick={dismissWelcome}
+              disabled={isWelcomeLeaving}
+            >
+              {t("نعم، لنبدأ")}
+              <ArrowLeft
+                size={17}
+                className={styles.directionalArrow}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </section>
+      ) : (
+      <>
       <div className={styles.shell}>
         <header className={styles.topBar}>
           <div className={styles.brand} aria-label="وَنَس WANAS">
@@ -981,6 +1060,8 @@ function OnboardingFlow({
             </span>
           </span>
         </div>
+      )}
+      </>
       )}
     </main>
   );

@@ -136,6 +136,10 @@ type DashboardRpcDiagnostic = {
   name: string;
   data: unknown;
 };
+type MessageCleanupToast = {
+  mode: "expired" | "all";
+  deletedCount: number;
+};
 
 const VISITOR_PAGE_SIZE = 30;
 const VISITOR_AGE_RANGES: Exclude<VisitorAgeFilter, "all">[] = [
@@ -711,6 +715,11 @@ export default function DashboardClient() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(true);
+  const [messageCleanupToast, setMessageCleanupToast] =
+    useState<MessageCleanupToast | null>(null);
+  const [messageCleanupMode, setMessageCleanupMode] = useState<
+    "expired" | "all" | null
+  >(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
   const [statsLoading, setStatsLoading] = useState(true);
   const [stats, setStats] = useState<Record<keyof typeof STAT_LABELS, number | null>>({
@@ -859,6 +868,15 @@ export default function DashboardClient() {
     roomSearchApplied,
     reportFilter,
   });
+
+  useEffect(() => {
+    if (!messageCleanupToast) return;
+
+    const timeout = window.setTimeout(() => {
+      setMessageCleanupToast(null);
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [messageCleanupToast]);
 
   const canManageAdmins =
     admin?.role === "super_admin" || admin?.can_manage_admins === true;
@@ -2168,6 +2186,94 @@ export default function DashboardClient() {
     }
   };
 
+  const cleanupMessages = async (mode: "expired" | "all") => {
+    if (
+      !canManageSettings ||
+      messageCleanupMode !== null ||
+      (mode === "all" && admin?.role !== "super_admin")
+    ) {
+      return;
+    }
+
+    if (
+      mode === "all" &&
+      !window.confirm(
+        translateDashboard(
+          "سيتم حذف جميع الرسائل نهائيًا، ولا يمكن التراجع عن ذلك. هل تريد المتابعة؟",
+        ),
+      )
+    ) {
+      return;
+    }
+
+    setMessageCleanupMode(mode);
+    setMessage("");
+    try {
+      const client = getSupabaseClient();
+      const {
+        data: { session },
+        error: sessionError,
+      } = await client.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session?.access_token) {
+        throw new Error("جلسة المستخدم غير صالحة؛ سجّل الدخول مجددًا.");
+      }
+
+      const response = await fetch("/api/dashboard/messages/cleanup", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode, confirm: mode === "all" }),
+      });
+
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error("تعذّر قراءة استجابة تنظيف الرسائل.");
+      }
+
+      if (!response.ok) {
+        const apiError =
+          typeof payload === "object" &&
+          payload !== null &&
+          "error" in payload &&
+          typeof payload.error === "string"
+            ? payload.error
+            : "تعذّر تنفيذ تنظيف الرسائل.";
+        throw new Error(apiError);
+      }
+
+      if (
+        typeof payload !== "object" ||
+        payload === null ||
+        !("deletedCount" in payload) ||
+        typeof payload.deletedCount !== "number" ||
+        !Number.isSafeInteger(payload.deletedCount) ||
+        payload.deletedCount < 0
+      ) {
+        throw new Error("أعاد تنظيف الرسائل عددًا غير صالح.");
+      }
+
+      setMessageCleanupToast({
+        mode,
+        deletedCount: payload.deletedCount,
+      });
+    } catch (error) {
+      console.error("Could not clean up dashboard messages", error);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "تعذّر تنفيذ تنظيف الرسائل.",
+      );
+      setMessageIsError(true);
+    } finally {
+      setMessageCleanupMode(null);
+    }
+  };
+
   const setReportStatus = async (
     report: ReportEntry,
     status: "reviewed" | "dismissed",
@@ -3252,6 +3358,23 @@ export default function DashboardClient() {
             {translateDashboard(message)}
           </p>
         )}
+        {messageCleanupToast && (
+          <div className={styles.floatingToast} role="status" aria-live="polite">
+            <Check size={18} aria-hidden="true" />
+            <span>
+              {translateDashboard(
+                messageCleanupToast.mode === "expired"
+                  ? "حُذفت {count} رسالة أقدم من 24 ساعة."
+                  : "حُذفت {count} رسالة.",
+              ).replace(
+                "{count}",
+                new Intl.NumberFormat(locale).format(
+                  messageCleanupToast.deletedCount,
+                ),
+              )}
+            </span>
+          </div>
+        )}
 
         {activeTab === "overview" && (
           <>
@@ -3621,6 +3744,62 @@ export default function DashboardClient() {
                 )}
               </section>
             ) : null}
+
+            {canManageSettings && (
+              <section className={styles.panel} aria-labelledby="message-cleanup-heading">
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h3 id="message-cleanup-heading">
+                      {translateDashboard("تنظيف الرسائل")}
+                    </h3>
+                    <p>
+                      {translateDashboard(
+                        "احذف الرسائل التي تجاوز عمرها 24 ساعة لتقليل مساحة التخزين. يعمل التنظيف التلقائي كل ساعة بعد تفعيل pg_cron.",
+                      )}
+                    </p>
+                  </div>
+                  <Trash2 size={19} color="#a9874e" aria-hidden="true" />
+                </div>
+                <div className={styles.cleanupActions}>
+                  <button
+                    className={styles.secondaryButton}
+                    type="button"
+                    disabled={messageCleanupMode !== null}
+                    onClick={() => void cleanupMessages("expired")}
+                  >
+                    {messageCleanupMode === "expired" ? (
+                      <LoaderCircle className={styles.spinner} size={16} />
+                    ) : (
+                      <Trash2 size={16} aria-hidden="true" />
+                    )}
+                    {translateDashboard(
+                      messageCleanupMode === "expired"
+                        ? "جارٍ تنظيف الرسائل..."
+                        : "تنظيف الرسائل الأقدم من 24 ساعة",
+                    )}
+                  </button>
+                  {admin?.role === "super_admin" && (
+                    <button
+                      className={styles.dangerButton}
+                      type="button"
+                      disabled={messageCleanupMode !== null}
+                      onClick={() => void cleanupMessages("all")}
+                    >
+                      {messageCleanupMode === "all" ? (
+                        <LoaderCircle className={styles.spinner} size={16} />
+                      ) : (
+                        <Trash2 size={16} aria-hidden="true" />
+                      )}
+                      {translateDashboard(
+                        messageCleanupMode === "all"
+                          ? "جارٍ مسح الرسائل..."
+                          : "مسح جميع الرسائل يدويًا",
+                      )}
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
 
             {canManageSettings && (
               <section className={styles.panel} aria-labelledby="moderation-terms-heading">

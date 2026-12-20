@@ -22,11 +22,15 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## Supabase admin and IP protection
 
-Apply `supabase/schema.sql`, `supabase/visitor_profiles.sql`, and then
-`supabase/admin_dashboard.sql` in the Supabase SQL Editor. Add the Supabase service role key as
+Apply `supabase/schema.sql`, `supabase/visitor_profiles.sql`,
+`supabase/chat_passport.sql`, `supabase/admin_dashboard.sql`,
+`supabase/chat_ttl.sql`, and `supabase/messages_cleanup.sql` in the Supabase
+SQL Editor. Add the Supabase service role key as
 `SUPABASE_SERVICE_ROLE_KEY` in the server environment (never expose it as a
 `NEXT_PUBLIC_` variable). The IP check endpoint requires this key and verifies
 the signed-in Supabase user before recording their IP or checking bans.
+To schedule message cleanup, enable `pg_cron` and run the uncommented
+`cron.schedule` example at the end of `supabase/messages_cleanup.sql` once.
 
 To bootstrap the first administrator, create a Supabase Auth user and run the
 one-time insert example at the bottom of `supabase/admin_dashboard.sql` with
@@ -113,9 +117,10 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
    automatically; the app uses these as site URL fallbacks, so do not add them
    manually unless your deployment setup requires it.
 3. In the Supabase SQL Editor, apply `supabase/schema.sql`,
-   `supabase/visitor_profiles.sql`, `supabase/admin_dashboard.sql`, and then
-   `supabase/wanas_tree.sql`. Reapply the relevant SQL after application
-   updates that change its schema or policies.
+   `supabase/visitor_profiles.sql`, `supabase/chat_passport.sql`,
+   `supabase/admin_dashboard.sql`, `supabase/chat_ttl.sql`,
+   `supabase/wanas_tree.sql`, and `supabase/messages_cleanup.sql`. Reapply the
+   relevant SQL after application updates that change its schema or policies.
 4. After the Vercel domain is available, set Supabase Authentication → URL
    Configuration → Site URL to the production origin. Add the production origin
    and any required Vercel Preview origins to the allowed Redirect URLs; keep

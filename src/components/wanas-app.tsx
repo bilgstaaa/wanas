@@ -961,8 +961,6 @@ function WanasExperience({
   onUpdateProfile,
   onRestartOnboarding,
   animateEntry,
-  profileSyncWarning,
-  onDismissProfileSyncWarning,
   initialStart,
   initialCountry,
 }: {
@@ -970,8 +968,6 @@ function WanasExperience({
   onUpdateProfile: (profile: OnboardingProfile) => boolean;
   onRestartOnboarding: () => void;
   animateEntry: boolean;
-  profileSyncWarning: boolean;
-  onDismissProfileSyncWarning: () => void;
   initialStart: MatchStartRequest | null;
   initialCountry: MatchCountry | null;
 }) {
@@ -1097,6 +1093,11 @@ function WanasExperience({
   const autoStartRequestedRef = useRef(initialStart !== null);
   const autoStartHandledRef = useRef(false);
   const linkedVisitorProfileRef = useRef<string | null>(null);
+  const onboardingProfileRef = useRef(onboardingProfile);
+
+  useEffect(() => {
+    onboardingProfileRef.current = onboardingProfile;
+  }, [onboardingProfile]);
 
   const linkVisitorProfile = useCallback(
     async (userId: string, visitorId: string) => {
@@ -1404,6 +1405,13 @@ function WanasExperience({
 
         const currentUserId = session.user.id;
         setCurrentUserId(currentUserId);
+        const profileToLink = onboardingProfileRef.current;
+        if (profileToLink) {
+          await linkVisitorProfile(
+            currentUserId,
+            profileToLink.visitorId ?? getOrCreateVisitorId(),
+          );
+        }
 
         const { data: activeRoom, error: roomError } = await client
           .from("chat_rooms")
@@ -1435,7 +1443,7 @@ function WanasExperience({
     return () => {
       cancelled = true;
     };
-  }, [configured, openRoom, t]);
+  }, [configured, linkVisitorProfile, openRoom, t]);
 
   useEffect(() => {
     if (!configured || !currentUserId || !onboardingProfile) return;
@@ -2514,11 +2522,40 @@ function WanasExperience({
     setEmojiPickerOpen(false);
 
     try {
-      const { data, error } = await getSupabaseClient()
+      const client = getSupabaseClient();
+      const {
+        data: { user },
+        error: userError,
+      } = await client.auth.getUser();
+      if (userError) throw userError;
+      if (!user || user.id !== currentUserId) {
+        throw new Error(t("انتهت جلسة المستخدم؛ سجّل الدخول مجددًا."));
+      }
+
+      const { data: activeRoom, error: roomError } = await client
+        .from("chat_rooms")
+        .select("id,user_one_id,user_two_id,status,expires_at")
+        .eq("id", room.id)
+        .eq("status", "active")
+        .gt("expires_at", new Date().toISOString())
+        .or(`user_one_id.eq.${user.id},user_two_id.eq.${user.id}`)
+        .maybeSingle();
+      if (roomError) throw roomError;
+      if (
+        !activeRoom ||
+        (activeRoom.user_one_id !== user.id &&
+          activeRoom.user_two_id !== user.id)
+      ) {
+        throw new Error(
+          t("انتهت هذه الجلسة. يمكنك بدء بحث جديد، وستبقى الرسائل السابقة ظاهرة هنا."),
+        );
+      }
+
+      const { data, error } = await client
         .from("messages")
         .insert({
           room_id: room.id,
-          sender_id: currentUserId,
+          sender_id: user.id,
           body,
         })
         .select("*")
@@ -2535,7 +2572,23 @@ function WanasExperience({
       openingPromptRef.current = "";
       setSelectedOpeningPrompt("");
     } catch (error) {
-      console.error("Could not send chat message", error);
+      const isErrorRecord = isRecord(error);
+      console.error("Could not send chat message", {
+        name: error instanceof Error ? error.name : undefined,
+        message:
+          isErrorRecord && typeof error.message === "string"
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : String(error),
+        code: isErrorRecord ? error.code : undefined,
+        details: isErrorRecord ? error.details : undefined,
+        hint: isErrorRecord ? error.hint : undefined,
+        status: isErrorRecord
+          ? error.status ?? error.statusCode
+          : undefined,
+        stack: error instanceof Error ? error.stack : undefined,
+      });
       const detail = getErrorMessage(error, t);
       setErrorMessage(
         detail.includes("CONTENT_BLOCKED")
@@ -2686,15 +2739,19 @@ function WanasExperience({
           passportNumber: null,
         }
       : null;
-  const peerDisplayName = peerChatPassport
+  const hasPeerChatProfile = peerChatPassport?.is_registered === true;
+  const peerDisplayName = hasPeerChatProfile
     ? peerChatPassport.display_name
     : partnerDisplayName;
-  const peerUsername = peerChatPassport
+  const peerUsername = hasPeerChatProfile
     ? peerChatPassport.username
     : partnerUsername;
-  const peerStarred = peerChatPassport
+  const peerStarred = hasPeerChatProfile
     ? peerChatPassport.is_starred
     : partnerStarred;
+  const peerCountryCode = peerChatPassport?.country_code ?? partnerCountry;
+  const peerDisplayLabel =
+    peerDisplayName ?? (peerUsername ? `@${peerUsername}` : null);
   const endedDuration = formatApproximateDuration(room, locale, t);
   const howItWorksCards = useMemo(
     () =>
@@ -2848,7 +2905,7 @@ function WanasExperience({
                   </span>
                   <span className={styles.chatPartnerIdentity}>
                     <strong>
-                      {peerDisplayName ??
+                      {peerDisplayLabel ??
                         (peerPassportLoading
                           ? t("جارٍ تحميل الباسبور...")
                           : t("مستخدم مجهول"))}
@@ -2895,11 +2952,11 @@ function WanasExperience({
                         ? t("متصل الآن")
                         : t("جارٍ الاتصال")}
               </span>
-              {view !== "ended" && peerChatPassport?.country_code && (
+              {view !== "ended" && peerCountryCode && (
                 <span className={styles.chatHeaderCountry}>
-                  <CountryFlag code={peerChatPassport.country_code} />
+                  <CountryFlag code={peerCountryCode} />
                   {getCountryDisplayName(
-                    peerChatPassport.country_code,
+                    peerCountryCode,
                     locale,
                     t,
                   )}
@@ -3091,25 +3148,6 @@ function WanasExperience({
         </div>
       </header>
 
-      {profileSyncWarning && (
-        <aside className={styles.profileSyncWarning} role="alert">
-          <TriangleAlert size={18} aria-hidden="true" />
-          <p>
-            {t(
-              "تم حفظ اختياراتك محليًا، لكن تعذّر مزامنة ملف الزائر مؤقتًا.",
-            )}
-          </p>
-          <button
-            type="button"
-            className={styles.dismissButton}
-            onClick={onDismissProfileSyncWarning}
-            aria-label={t("إغلاق التنبيه")}
-          >
-            <X size={17} aria-hidden="true" />
-          </button>
-        </aside>
-      )}
-
       {maintenanceMode && (
         <aside className={styles.maintenanceBanner} role="alert">
           <TriangleAlert size={18} aria-hidden="true" />
@@ -3127,37 +3165,39 @@ function WanasExperience({
         </aside>
       )}
 
-      {userWarnings
-        .filter((warning) => !warning.acknowledged_at)
-        .map((warning) => (
-          <aside
-            className={styles.warningBanner}
-            role="alert"
-            key={warning.id}
-          >
-            <TriangleAlert size={19} aria-hidden="true" />
-            <div className={styles.warningCopy}>
-              <strong>{t("تنبيه من فريق وَنَس")}</strong>
-              <p>{t(warning.message)}</p>
-              <time dateTime={warning.created_at}>
-                {new Intl.DateTimeFormat(localeTag(locale), {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                }).format(new Date(warning.created_at))}
-              </time>
-            </div>
-            <button
-              type="button"
-              className={styles.warningAcknowledge}
-              onClick={() => void acknowledgeWarning(warning)}
-              disabled={acknowledgingWarningId === warning.id}
+      <div className={styles.warningStack}>
+        {userWarnings
+          .filter((warning) => !warning.acknowledged_at)
+          .map((warning) => (
+            <aside
+              className={styles.warningBanner}
+              role="alert"
+              key={warning.id}
             >
-              {acknowledgingWarningId === warning.id
-                ? t("جارٍ التأكيد...")
-                : t("فهمت")}
-            </button>
-          </aside>
-        ))}
+              <TriangleAlert size={19} aria-hidden="true" />
+              <div className={styles.warningCopy}>
+                <strong>{t("تنبيه من فريق وَنَس")}</strong>
+                <p>{t(warning.message)}</p>
+                <time dateTime={warning.created_at}>
+                  {new Intl.DateTimeFormat(localeTag(locale), {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }).format(new Date(warning.created_at))}
+                </time>
+              </div>
+              <button
+                type="button"
+                className={styles.warningAcknowledge}
+                onClick={() => void acknowledgeWarning(warning)}
+                disabled={acknowledgingWarningId === warning.id}
+              >
+                {acknowledgingWarningId === warning.id
+                  ? t("جارٍ التأكيد...")
+                  : t("فهمت")}
+              </button>
+            </aside>
+          ))}
+      </div>
 
       {errorMessage && (
         <div className={styles.feedbackWrap}>
@@ -4161,7 +4201,7 @@ function WanasExperience({
               {t("باسبور المحادثة")}
             </span>
             <h2 id="peer-profile-title">
-              {peerDisplayName ?? t("مستخدم مجهول")}
+              {peerDisplayLabel ?? t("مستخدم مجهول")}
               {peerStarred && (
                 <Star
                   className={styles.goldStar}
@@ -4177,10 +4217,20 @@ function WanasExperience({
             <span className={styles.peerPassportStatus}>
               {peerPassportLoading
                 ? t("جارٍ تحميل الباسبور...")
-                : peerChatPassport?.is_registered
+                : hasPeerChatProfile || peerDisplayName || peerUsername
                   ? t("ملف مسجل")
                   : t("مستخدم مجهول")}
             </span>
+
+            {peerCountryCode && (
+              <div className={styles.peerPassportCountry}>
+                <CountryFlag code={peerCountryCode} />
+                <span>{t("الدولة")}</span>
+                <strong>
+                  {getCountryDisplayName(peerCountryCode, locale, t)}
+                </strong>
+              </div>
+            )}
 
             {peerPassportLoading ? (
               <div
@@ -4210,20 +4260,6 @@ function WanasExperience({
               </div>
             ) : peerChatPassport ? (
               <>
-                <div className={styles.peerPassportCountry}>
-                  <CountryFlag code={peerChatPassport.country_code} />
-                  <span>{t("الدولة")}</span>
-                  <strong>
-                    {peerChatPassport.country_code
-                      ? getCountryDisplayName(
-                          peerChatPassport.country_code,
-                          locale,
-                          t,
-                        )
-                      : t("البلد غير متاح")}
-                  </strong>
-                </div>
-
                 <div className={styles.peerPassportStats}>
                   {[
                     {
@@ -4398,7 +4434,6 @@ export default function WanasApp({
     useState<OnboardingProfile | null>(null);
   const [animateInitialEntry, setAnimateInitialEntry] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
-  const [profileSyncWarning, setProfileSyncWarning] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -4434,20 +4469,24 @@ export default function WanasApp({
           }),
         });
         if (response.status === 409) return "username-taken";
-        if (!response.ok) throw new Error("Visitor profile sync failed.");
+        if (!response.ok) {
+          const errorDetails = await response.text();
+          throw new Error(
+            `Visitor profile sync failed (${response.status}): ${errorDetails}`,
+          );
+        }
         return "saved";
       } catch (syncError: unknown) {
-        console.error("Could not sync visitor profile", syncError);
+        if (process.env.NODE_ENV !== "production") {
+          console.warn("Could not sync visitor profile", syncError);
+        }
         return "failed";
       }
     },
     [],
   );
 
-  const completeOnboarding = useCallback((
-    profile: OnboardingProfile,
-    profileSaved: boolean,
-  ) => {
+  const completeOnboarding = useCallback((profile: OnboardingProfile) => {
     const profileWithVisitorId = {
       ...profile,
       visitorId: getOrCreateVisitorId(),
@@ -4459,7 +4498,6 @@ export default function WanasApp({
       !saveResult.completionSaved ||
         (profile.showName && !saveResult.profileSaved),
     );
-    setProfileSyncWarning(!profileSaved);
     setAnimateInitialEntry(true);
     setOnboardingState("ready");
   }, []);
@@ -4503,8 +4541,6 @@ export default function WanasApp({
         onUpdateProfile={updateOnboardingProfile}
         onRestartOnboarding={restartOnboarding}
         animateEntry={animateInitialEntry}
-        profileSyncWarning={profileSyncWarning}
-        onDismissProfileSyncWarning={() => setProfileSyncWarning(false)}
         initialStart={initialStart}
         initialCountry={initialCountry}
       />

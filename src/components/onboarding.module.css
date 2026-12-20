@@ -16,6 +16,209 @@
   color: var(--text-primary);
 }
 
+.screen.welcomeScreen {
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 43%, rgb(23 61 53 / 55%), transparent 34rem),
+    radial-gradient(ellipse at 12% 90%, rgb(226 197 141 / 8%), transparent 28rem),
+    #0b1713;
+  color: #f5f0e6;
+}
+
+.welcomeStage {
+  position: relative;
+  display: grid;
+  width: min(100%, 980px);
+  min-height: calc(100dvh - 40px);
+  place-items: center;
+  overflow: hidden;
+  margin: auto;
+  isolation: isolate;
+}
+
+.welcomeStage::before,
+.welcomeStage::after {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: min(82vw, 620px);
+  aspect-ratio: 1;
+  border: 1px solid rgb(226 197 141 / 7%);
+  border-radius: 50%;
+  content: "";
+  transform: translate(-50%, -50%);
+  animation: welcomeBreathe 10s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.welcomeStage::after {
+  width: min(68vw, 500px);
+  border-color: rgb(226 197 141 / 5%);
+  animation-delay: -5s;
+}
+
+.welcomeOrbit {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: min(96vw, 760px);
+  aspect-ratio: 1;
+  border: 1px solid rgb(226 197 141 / 4%);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: welcomeOrbit 48s linear infinite;
+  pointer-events: none;
+}
+
+.welcomeOrbit::before,
+.welcomeOrbit::after {
+  position: absolute;
+  top: 17%;
+  left: 13%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e2c58d;
+  box-shadow: 0 0 18px 4px rgb(226 197 141 / 30%);
+  content: "";
+}
+
+.welcomeOrbit::after {
+  top: auto;
+  right: 12%;
+  bottom: 20%;
+  left: auto;
+  width: 4px;
+  height: 4px;
+  opacity: 0.6;
+}
+
+.welcomeSkip {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  inset-inline-end: 4px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: rgb(245 240 230 / 62%);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.welcomeSkip:hover {
+  border-color: rgb(226 197 141 / 20%);
+  color: #f5f0e6;
+}
+
+.welcomeSkip:focus-visible {
+  outline: 2px solid #e2c58d;
+  outline-offset: 3px;
+}
+
+.welcomeSkip:disabled {
+  cursor: default;
+}
+
+.welcomeContent {
+  display: flex;
+  width: min(100%, 620px);
+  flex-direction: column;
+  align-items: center;
+  padding: 50px 18px;
+  text-align: center;
+}
+
+.welcomeBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  animation: welcomeReveal 850ms cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    welcomeLogoPulse 4s ease-in-out 850ms infinite;
+}
+
+.welcomeWordmark {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1;
+  text-align: start;
+}
+
+.welcomeWordmark strong {
+  color: #f5f0e6;
+  font-size: 26px;
+  font-weight: 760;
+}
+
+.welcomeWordmark > span {
+  color: #e2c58d;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.17em;
+}
+
+.welcomeLogoMark {
+  display: grid;
+  width: 62px;
+  height: 62px;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 72%);
+  border-radius: 21px;
+  background: linear-gradient(145deg, rgb(255 250 241 / 8%), rgb(23 61 53 / 60%));
+  color: #e2c58d;
+  box-shadow:
+    0 0 26px rgb(226 197 141 / 16%),
+    inset 0 0 20px rgb(226 197 141 / 7%);
+}
+
+.welcomeDescription {
+  max-width: 39ch;
+  margin: 34px 0 0;
+  color: rgb(245 240 230 / 76%);
+  font-size: clamp(16px, 3.6vw, 20px);
+  line-height: 1.9;
+  animation: welcomeReveal 800ms 500ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.welcomeQuestion {
+  margin: 38px 0 0;
+  color: #f5f0e6;
+  font-size: clamp(23px, 5vw, 30px);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.4;
+  animation: welcomeReveal 800ms 950ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.welcomeStart {
+  min-width: 190px;
+  min-height: 52px;
+  margin: 23px 0 0;
+  border-color: #e2c58d;
+  background: #e2c58d;
+  color: #102019;
+  animation: welcomeReveal 800ms 1250ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.welcomeStart:hover {
+  border-color: #f0d7a4;
+  background: #f0d7a4;
+}
+
+.welcomeLeaving .welcomeContent,
+.welcomeLeaving .welcomeSkip {
+  animation: welcomeExit 420ms cubic-bezier(0.6, 0, 0.8, 0.25) both;
+}
+
 .ambientGlow {
   position: fixed;
   z-index: 0;
@@ -930,6 +1133,54 @@
   }
 }
 
+@keyframes welcomeReveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes welcomeExit {
+  to {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.98);
+  }
+}
+
+@keyframes welcomeBreathe {
+  from {
+    opacity: 0.45;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+}
+
+@keyframes welcomeOrbit {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes welcomeLogoPulse {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 0 rgb(226 197 141 / 0%));
+  }
+
+  50% {
+    filter: drop-shadow(0 0 13px rgb(226 197 141 / 24%));
+  }
+}
+
 @keyframes diveIn {
   from {
     opacity: 0;
@@ -1019,6 +1270,23 @@
     padding-inline: 12px;
   }
 
+  .welcomeStage {
+    min-height: calc(100dvh - 32px);
+  }
+
+  .welcomeSkip {
+    top: 0;
+    inset-inline-end: 0;
+  }
+
+  .welcomeDescription {
+    margin-top: 29px;
+  }
+
+  .welcomeQuestion {
+    margin-top: 30px;
+  }
+
   .shell {
     min-height: calc(100dvh - 32px);
     gap: 14px;
@@ -1066,8 +1334,21 @@
   .choice,
   .primaryButton,
   .backButton,
-  .cinematicDots span {
+  .cinematicDots span,
+  .welcomeSkip {
     transition: none;
+  }
+
+  .welcomeStage::before,
+  .welcomeStage::after,
+  .welcomeOrbit,
+  .welcomeBrand,
+  .welcomeDescription,
+  .welcomeQuestion,
+  .welcomeStart,
+  .welcomeLeaving .welcomeContent,
+  .welcomeLeaving .welcomeSkip {
+    animation: none;
   }
 
   .stepPanel,

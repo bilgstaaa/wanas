@@ -649,6 +649,37 @@
   overflow-wrap: anywhere;
 }
 
+.floatingToast {
+  position: fixed;
+  z-index: 1200;
+  inset-inline-end: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  display: flex;
+  width: min(calc(100vw - 32px), 480px);
+  align-items: center;
+  gap: 11px;
+  padding: 14px 17px;
+  border: 1px solid rgb(226 197 141 / 42%);
+  border-radius: 15px;
+  background: #173d35;
+  color: #f5f0e6;
+  box-shadow: 0 16px 42px rgb(0 0 0 / 24%);
+  font-size: 13px;
+  line-height: 1.65;
+  animation: toastEnter 220ms ease-out both;
+}
+
+.floatingToast svg {
+  flex: 0 0 auto;
+  color: #a9d8b8;
+}
+
+.cleanupActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .treeErrorNotice {
   display: flex;
   flex-wrap: wrap;
@@ -2453,6 +2484,18 @@
   }
 }
 
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (max-width: 760px) {
   .loginPage {
     padding: 24px;
@@ -2744,6 +2787,10 @@
   .field textarea,
   .field select {
     transition: none;
+  }
+
+  .floatingToast {
+    animation: none;
   }
 }
 

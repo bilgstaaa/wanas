@@ -171,16 +171,19 @@ export async function POST(request: Request) {
         persistSession: false,
       },
     });
-    const { error } = await supabase.rpc("upsert_visitor_profile", {
-      p_visitor_id: visitorId,
-      p_gender: gender,
-      p_age_range: ageRange,
-      p_show_name: showName,
-      p_display_name: normalizedDisplayName,
-      p_username: normalizedUsername,
-      p_ip_address: getClientIp(request),
-      p_user_agent: request.headers.get("user-agent")?.slice(0, 1000) ?? null,
-    });
+    const { data: saved, error } = await supabase.rpc(
+      "upsert_visitor_profile",
+      {
+        p_visitor_id: visitorId,
+        p_gender: gender,
+        p_age_range: ageRange,
+        p_show_name: showName,
+        p_display_name: normalizedDisplayName,
+        p_username: normalizedUsername,
+        p_ip_address: getClientIp(request),
+        p_user_agent: request.headers.get("user-agent")?.slice(0, 1000) ?? null,
+      },
+    );
 
     if (error) {
       if (error.code === "23505") {
@@ -188,6 +191,10 @@ export async function POST(request: Request) {
       }
       console.error("Could not save visitor profile", error.code);
       return errorResponse("تعذّر حفظ ملف الزائر على الخادم.", 500);
+    }
+    if (saved !== true) {
+      console.error("Visitor profile registration RPC did not confirm a save.");
+      return errorResponse("تعذّر تأكيد حفظ ملف الزائر على الخادم.", 500);
     }
 
     const countryCode = getEdgeCountryCode(request);
@@ -198,7 +205,6 @@ export async function POST(request: Request) {
         .eq("visitor_id", visitorId);
       if (countryError) {
         console.error("Could not save visitor country", countryError.code);
-        return errorResponse("تعذّر حفظ بلد ملف الزائر على الخادم.", 500);
       }
     }
 
@@ -206,8 +212,11 @@ export async function POST(request: Request) {
       { saved: true },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch {
-    console.error("Visitor profile registration failed unexpectedly.");
+  } catch (error: unknown) {
+    console.error(
+      "Visitor profile registration failed unexpectedly.",
+      error instanceof Error ? error.message : error,
+    );
     return errorResponse("حدث خطأ أثناء حفظ ملف الزائر.", 500);
   }
 }

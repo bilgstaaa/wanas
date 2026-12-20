@@ -202,7 +202,7 @@ begin
   return jsonb_build_object(
     'is_registered', v_profile_id is not null,
     'display_name', case
-      when v_show_name then v_display_name
+      when v_show_name then coalesce(nullif(btrim(v_display_name), ''), v_username)
       else null
     end,
     'username', case

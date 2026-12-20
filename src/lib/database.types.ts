@@ -321,6 +321,14 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      cleanup_expired_messages: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
+      admin_purge_all_messages: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
       upsert_visitor_profile: {
         Args: {
           p_visitor_id: string;

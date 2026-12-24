@@ -10,6 +10,7 @@ import {
   Globe,
   MessageCircle,
 } from "lucide-react";
+import BrandMark from "@/components/brand-mark";
 import LocaleSwitcher from "@/components/locale-switcher";
 import {
   fallbackArticleCoverImage,
@@ -69,7 +70,7 @@ export default function ArticlePage({
         <div className={styles.headerInner}>
           <Link className={styles.brand} href={localizedPath(locale, "/")}>
             <span className={styles.brandIcon}>
-              <MessageCircle size={19} aria-hidden="true" />
+              <BrandMark size={19} />
             </span>
             <span className={styles.brandName}>
               <strong>وَنَس</strong>

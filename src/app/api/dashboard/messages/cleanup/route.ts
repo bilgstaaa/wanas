@@ -156,7 +156,7 @@ export async function POST(request: Request) {
     if (cleanupError) {
       console.error("Supabase message cleanup failed", cleanupError);
       return errorResponse(
-        "تعذّر تنفيذ التنظيف. تحقق من تطبيق supabase/messages_cleanup.sql.",
+        "تعذّر تنفيذ تنظيف الرسائل. تحقق من جاهزية خدمة قاعدة البيانات على الخادم.",
         500,
       );
     }

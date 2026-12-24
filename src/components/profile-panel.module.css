@@ -416,27 +416,29 @@
 .provider {
   display: flex;
   min-width: 0;
-  min-height: 48px;
+  min-height: 54px;
   align-items: center;
-  gap: 10px;
-  padding: 8px 11px;
+  gap: 9px;
+  padding: 8px 10px;
   border: 1px solid var(--border-color);
   border-radius: 12px;
   background: var(--bg-card);
 }
 
-.providerMark {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  place-items: center;
-  border: 1px solid var(--border-color);
-  border-radius: 9px;
-  background: var(--bg-surface);
+.googleLogo,
+.githubLogo {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--text-secondary);
+}
+
+.provider:hover .googleLogo,
+.provider:hover .githubLogo,
+.provider:focus-within .googleLogo,
+.provider:focus-within .githubLogo {
   color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 750;
 }
 
 .provider > strong {
@@ -446,15 +448,85 @@
   font-size: 11px;
 }
 
-.comingSoon {
+.providerControls {
+  display: flex;
   flex: 0 0 auto;
-  padding: 5px 8px;
-  border: 1px solid rgb(169 135 78 / 24%);
+  align-items: center;
+  gap: 7px;
+}
+
+.linkedBadge {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
   border-radius: 999px;
-  background: var(--surface-warning);
-  color: var(--warning);
-  font-size: 8px;
+  background: var(--surface-success);
+  color: var(--success);
+  font-size: 9px;
   font-weight: 700;
+  white-space: nowrap;
+}
+
+.providerAction {
+  display: inline-flex;
+  min-height: 30px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid var(--wanas-green);
+  border-radius: 9px;
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.providerAction:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.providerAction:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.unlinkAction {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: var(--surface-danger);
+  color: var(--danger);
+}
+
+.unlinkAction:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 14%, var(--bg-card));
+}
+
+.accountMessage {
+  margin: 11px 0 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.accountMessage.success {
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+  background: var(--surface-success);
+  color: var(--success);
+}
+
+.accountMessage.error {
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  background: var(--surface-danger);
+  color: var(--danger);
 }
 
 .linkedNote {
@@ -603,14 +675,12 @@
   background: var(--bg-card);
 }
 
-:global(html[data-theme="dark"]) .usernameInput,
-:global(html[data-theme="dark"]) .providerMark {
+:global(html[data-theme="dark"]) .usernameInput {
   border-color: var(--border-color);
   background: var(--bg-surface);
 }
 
-:global(html[data-theme="dark"]) .sectionIcon,
-:global(html[data-theme="dark"]) .comingSoon {
+:global(html[data-theme="dark"]) .sectionIcon {
   border-color: rgb(232 199 126 / 28%);
   background: var(--surface-warning);
 }

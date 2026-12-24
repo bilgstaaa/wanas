@@ -202,10 +202,10 @@ function getAdminVerificationErrorMessage(error: unknown) {
       /column.*does not exist|schema cache/i.test(errorText));
 
   if (missingVisitorPermissionColumn) {
-    return "قاعدة البيانات غير محدثة لصلاحيات لوحة الإدارة. أعد تنفيذ supabase/admin_dashboard.sql في Supabase SQL Editor ثم أعد المحاولة.";
+    return "إعدادات قاعدة البيانات غير محدثة لصلاحيات لوحة الإدارة. تحقّق من إعدادات المشرف على الخادم ثم أعد المحاولة.";
   }
 
-  return "تعذّر التحقق من صلاحيات لوحة الإدارة. تحقّق من تشخيص Supabase في وحدة التحكم.";
+  return "تعذّر التحقق من صلاحيات لوحة الإدارة. راجع إعدادات الدخول أو أعد المحاولة.";
 }
 
 function getVisitorProfilesErrorMessage(
@@ -217,7 +217,7 @@ function getVisitorProfilesErrorMessage(
 
   if (isMissingSupabaseObject(error)) {
     return {
-      message: "ملفات الزوار غير مهيّأة. طبّق supabase/visitor_profiles.sql ثم supabase/admin_dashboard.sql.",
+      message: "ملفات الزوار غير مهيّأة. تحقّق من إعدادات ملفات الزوار على الخادم.",
       diagnostic,
     };
   }
@@ -237,7 +237,7 @@ function getVisitorProfilesErrorMessage(
 
   if (/failed to fetch|fetch failed|network/i.test(normalizedMessage)) {
     return {
-      message: "تعذّر الاتصال بـ Supabase. تحقق من الشبكة وحالة الخدمة.",
+      message: "تعذّر الاتصال بقاعدة البيانات. تحقّق من الشبكة وحالة الخدمة.",
       diagnostic,
     };
   }
@@ -471,21 +471,21 @@ function getWanasTreeErrorMessage(error: unknown): DashboardLoadError {
     normalizedMessage.includes("admin_get_wanas_tree")
   ) {
     return {
-      message: "لم تُهيّأ دالة شجرة وَنَس في قاعدة البيانات. طبّق supabase/wanas_tree.sql بعد schema.sql وadmin_dashboard.sql، ثم أعد المحاولة.",
+      message: "لم تُهيّأ دالة شجرة وَنَس في قاعدة البيانات. تحقّق من إعدادات قاعدة البيانات على الخادم ثم أعد المحاولة.",
       diagnostic,
     };
   }
 
   if (normalizedMessage.includes("استجابة دالة شجرة وَنَس غير صالحة")) {
     return {
-      message: "استجابة دالة شجرة وَنَس غير صالحة. تحقق من تطبيق ملف supabase/wanas_tree.sql.",
+      message: "استجابة دالة شجرة وَنَس غير صالحة. تحقّق من إعدادات قاعدة البيانات على الخادم.",
       diagnostic,
     };
   }
 
   if (normalizedMessage.includes("missing required environment variable")) {
     return {
-      message: "إعدادات Supabase غير مكتملة. تحقق من NEXT_PUBLIC_SUPABASE_URL وNEXT_PUBLIC_SUPABASE_ANON_KEY.",
+      message: "إعدادات اتصال قاعدة البيانات غير مكتملة. تحقّق من إعدادات الاتصال على الخادم.",
       diagnostic,
     };
   }
@@ -496,7 +496,7 @@ function getWanasTreeErrorMessage(error: unknown): DashboardLoadError {
     normalizedMessage.includes("network")
   ) {
     return {
-      message: "تعذّر الاتصال بـ Supabase. تحقق من الشبكة وحالة الخدمة.",
+      message: "تعذّر الاتصال بقاعدة البيانات. تحقّق من الشبكة وحالة الخدمة.",
       diagnostic,
     };
   }
@@ -504,7 +504,7 @@ function getWanasTreeErrorMessage(error: unknown): DashboardLoadError {
   return {
     message: diagnostic
       ? "تعذّر تحميل شجرة وَنَس بسبب خطأ غير متوقع. راجع Console لمزيد من التفاصيل."
-      : "لم تُرجع Supabase تفاصيل الخطأ. تحقّق من تثبيت دالة الشجرة وصلاحية can_view_chats ثم أعد المحاولة.",
+      : "لم تتوفر تفاصيل الخطأ. تحقّق من إعداد دالة الشجرة وصلاحية can_view_chats ثم أعد المحاولة.",
     diagnostic,
   };
 }
@@ -515,7 +515,7 @@ function getBlockedTermsErrorMessage(error: unknown): DashboardLoadError {
 
   if (isMissingSupabaseObject(error)) {
     return {
-      message: "جدول قواعد المحتوى المحظور غير مهيّأ. طبّق supabase/admin_dashboard.sql بعد supabase/schema.sql ثم أعد المحاولة.",
+      message: "جدول قواعد المحتوى المحظور غير مهيّأ. تحقّق من إعدادات قاعدة البيانات على الخادم ثم أعد المحاولة.",
       diagnostic: getDashboardErrorDiagnostic(error),
     };
   }
@@ -536,7 +536,7 @@ function getBlockedTermsErrorMessage(error: unknown): DashboardLoadError {
 
   if (/failed to fetch|fetch failed|network/i.test(normalizedMessage)) {
     return {
-      message: "تعذّر الاتصال بـ Supabase. تحقق من الشبكة وحالة الخدمة.",
+      message: "تعذّر الاتصال بقاعدة البيانات. تحقّق من الشبكة وحالة الخدمة.",
       diagnostic: getDashboardErrorDiagnostic(error),
     };
   }
@@ -1240,7 +1240,7 @@ export default function DashboardClient() {
       );
       if (error) throw error;
       if (!isWanasTreePayload(data)) {
-        throw new Error("استجابة دالة شجرة وَنَس غير صالحة. تحقق من تطبيق ملف supabase/wanas_tree.sql.");
+        throw new Error("استجابة دالة شجرة وَنَس غير صالحة. تحقّق من إعدادات قاعدة البيانات على الخادم.");
       }
       if (requestId === treeRequestRef.current) {
         setWanasTree(data);
@@ -2972,7 +2972,7 @@ export default function DashboardClient() {
             {!configured && (
               <p className={styles.loginAlert} role="alert">
                 <CircleHelp size={18} aria-hidden="true" />
-                <span>{translateDashboard("إعدادات Supabase غير مكتملة على هذا الخادم.")}</span>
+                <span>{translateDashboard("إعدادات اتصال قاعدة البيانات غير مكتملة على هذا الخادم.")}</span>
               </p>
             )}
 

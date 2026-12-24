@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import BrandMark from "@/components/brand-mark";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useLocale } from "@/components/locale-provider";
 import type { ChatMessage, ChatRoom, Database } from "@/lib/database.types";
@@ -1686,7 +1687,7 @@ function WanasExperience({
             : detail.includes("maintenance") ||
                 detail.includes("المطابقة متوقفة مؤقتًا بسبب الصيانة")
               ? t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة.")
-              : t("تعذّر البحث عن شريك. تأكد من تطبيق schema.sql وإعداد Supabase. {detail}").replace("{detail}", t(detail)),
+              : t("تعذّر البحث عن شريك. تحقّق من اتصال المنصة بقاعدة البيانات. {detail}").replace("{detail}", t(detail)),
         );
         setView("lobby");
       }
@@ -1914,7 +1915,7 @@ function WanasExperience({
           if (subscribeError) {
             console.error("Supabase Realtime channel failed", subscribeError);
             setErrorMessage(
-              t("انقطع الاتصال اللحظي. تحقق من سياسات Realtime في Supabase."),
+              t("انقطع الاتصال اللحظي. تحقّق من الاتصال وسياسات الأمان."),
             );
           }
         }
@@ -2196,7 +2197,7 @@ function WanasExperience({
       }
 
       if (!currentUserId || !accessToken) {
-        throw new Error(t("تعذّر إنشاء جلسة ضيف في Supabase Auth."));
+        throw new Error(t("تعذّر إنشاء جلسة ضيف."));
       }
 
       await checkIpBeforeMatch(accessToken, locale, t);
@@ -2257,7 +2258,7 @@ function WanasExperience({
       console.error("Could not start matchmaking", error);
       setErrorMessage(
         creatingGuestSession
-          ? t("تعذّر بدء جلسة الضيف. فعّل Anonymous Sign-Ins في Supabase Auth. {detail}").replace("{detail}", t(getErrorMessage(error, t)))
+          ? t("تعذّر بدء جلسة الضيف. تحقّق من إعداد جلسات الضيوف لدى المنصة. {detail}").replace("{detail}", t(getErrorMessage(error, t)))
           : t("تعذّر بدء البحث. {detail}").replace("{detail}", t(getErrorMessage(error, t))),
       );
     } finally {
@@ -2479,7 +2480,7 @@ function WanasExperience({
         detail.includes(
           "You cannot report a participant outside your active chat room.",
         )
-          ? t("تعذّر إرسال البلاغ لأن قاعدة البيانات ما زالت تستخدم تعريفًا قديمًا. طبّق تحديث البلاغات في Supabase ثم أعد المحاولة.")
+          ? t("تعذّر إرسال البلاغ بسبب إعداد قديم لقاعدة البيانات. يُرجى تحديث إعدادات البلاغات على الخادم ثم إعادة المحاولة.")
           : t("تعذّر إرسال البلاغ. {detail}").replace("{detail}", t(detail)),
       );
     } finally {
@@ -2863,8 +2864,7 @@ function WanasExperience({
             }}
           >
             <span className={styles.brandMark}>
-              <MessageCircle size={21} strokeWidth={2.2} />
-              <span className={styles.brandSpark}>✦</span>
+              <BrandMark size={21} />
             </span>
             <span className={styles.brandName}>
               <strong>وَنَس</strong>
@@ -3756,6 +3756,14 @@ function WanasExperience({
                         </strong>
                       </span>
                     </p>
+                    <p className={styles.retentionNotice}>
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      <span>
+                        {t(
+                          "تُحذف المحادثات ورسائلها تلقائيًا خلال 24 ساعة حفاظًا على خصوصيتك.",
+                        )}
+                      </span>
+                    </p>
                   </div>
                   <div className={styles.searchProgress}>
                     <span />
@@ -3848,10 +3856,7 @@ function WanasExperience({
                       <div>
                         <strong>{t("باقي إعداد صغير قبل البدء")}</strong>
                         <p>
-                          {t("أنشئ")} <code>.env.local</code> {t("في جذر المشروع، وأضف")}
-                          <code> NEXT_PUBLIC_SUPABASE_URL </code> {t("و")}
-                          <code> NEXT_PUBLIC_SUPABASE_ANON_KEY </code>
-                          {t("من إعدادات مشروعك، ثم أعد تشغيل التطبيق.")}
+                          {t("أكمل إعداد اتصال قاعدة البيانات من إعدادات المشروع، ثم أعد تشغيل التطبيق.")}
                         </p>
                       </div>
                     </div>
@@ -3889,8 +3894,20 @@ function WanasExperience({
                   </button>
 
                   <p className={styles.privacyNote}>
-                    <ShieldCheck size={15} />
-                    <span>{t("ندخلك كضيف؛ لا نطلب بريدًا أو رقم هاتف.")}</span>
+                    <span className={styles.privacyNoteItem}>
+                      <ShieldCheck size={15} aria-hidden="true" />
+                      <span>
+                        {t("ندخلك كضيف؛ لا نطلب بريدًا أو رقم هاتف.")}
+                      </span>
+                    </span>
+                    <span className={styles.privacyNoteItem}>
+                      <Clock size={14} aria-hidden="true" />
+                      <span>
+                        {t(
+                          "تُحذف المحادثات ورسائلها تلقائيًا خلال 24 ساعة حفاظًا على خصوصيتك.",
+                        )}
+                      </span>
+                    </span>
                   </p>
                 </>
               )}
@@ -4096,8 +4113,7 @@ function WanasExperience({
                   }}
                 >
                   <span className={styles.footerBrandMark}>
-                    <MessageCircle size={19} />
-                    <span>✦</span>
+                    <BrandMark size={19} />
                   </span>
                   <span>
                     <strong>وَنَس</strong>

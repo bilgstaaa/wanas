@@ -33,6 +33,8 @@ export type OnboardingProfile = {
 export type OnboardingDraft = {
   version: 1;
   step: number;
+  accountChoiceCompleted?: boolean;
+  accountChoicePending?: boolean;
   gender: OnboardingProfile["gender"] | null;
   age: OnboardingProfile["age"] | null;
   showName: boolean | null;
@@ -108,6 +110,10 @@ function isOnboardingDraft(value: unknown): value is OnboardingDraft {
     Number.isInteger(value.step) &&
     value.step >= 0 &&
     value.step <= 4 &&
+    (value.accountChoiceCompleted === undefined ||
+      typeof value.accountChoiceCompleted === "boolean") &&
+    (value.accountChoicePending === undefined ||
+      typeof value.accountChoicePending === "boolean") &&
     validGender &&
     validAge &&
     (value.showName === null || typeof value.showName === "boolean") &&

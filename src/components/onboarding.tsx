@@ -16,18 +16,21 @@ import {
   EyeOff,
   LockKeyhole,
   Languages,
+  LoaderCircle,
   Moon,
   ShieldCheck,
   Sparkles,
   Sun,
   UserRound,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
+import BrandMark from "@/components/brand-mark";
 import { useLocale } from "@/components/locale-provider";
+import { getSupabaseClient } from "@/lib/supabase";
 import {
   ONBOARDING_AGE_RANGES,
   ONBOARDING_USERNAME_PATTERN,
+  clearOnboardingDraft,
   readOnboardingDraft,
   saveOnboardingDraft,
   type OnboardingDraft,
@@ -53,9 +56,39 @@ type OnboardingProps = {
   initialCountry: MatchCountry | null;
 };
 
+type OAuthProvider = "google" | "github";
+
 const subscribeToHydration = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
+
+function getOAuthSignInErrorMessage(
+  error: unknown,
+  t: (source: string) => string,
+) {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : "";
+  const code =
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+      ? error.code.toLowerCase()
+      : "";
+
+  if (
+    code === "provider_disabled" ||
+    message.includes("unsupported provider") ||
+    message.includes("provider is not enabled") ||
+    message.includes("provider disabled")
+  ) {
+    return t(
+      "تسجيل الدخول بهذه الخدمة غير مفعّل أو غير مُعدّ بعد. جرّب لاحقًا أو اختر وسيلة أخرى.",
+    );
+  }
+
+  return t("تعذّر بدء تسجيل الدخول. تحقّق من الاتصال ثم أعد المحاولة.");
+}
 
 export default function Onboarding({
   onComplete,
@@ -116,8 +149,27 @@ function OnboardingFlow({
   const [country, setCountry] = useState<MatchCountry>(initialCountry);
   const [validationMessage, setValidationMessage] = useState("");
   const [cinematicIndex, setCinematicIndex] = useState(0);
-  const [showWelcome, setShowWelcome] = useState(!draft);
+  const hasDraftProgress = Boolean(
+    draft &&
+      (draft.accountChoiceCompleted ||
+        draft.accountChoicePending ||
+        draft.step > 0 ||
+        draft.gender !== null ||
+        draft.age !== null ||
+        draft.showName !== null ||
+        draft.nameDetails ||
+        draft.displayName ||
+        draft.username ||
+        draft.termsAccepted),
+  );
+  const [showWelcome, setShowWelcome] = useState(!hasDraftProgress);
+  const [showOAuthChoice, setShowOAuthChoice] = useState(
+    Boolean(draft?.accountChoicePending),
+  );
   const [isWelcomeLeaving, setIsWelcomeLeaving] = useState(false);
+  const [isOAuthChoiceLeaving, setIsOAuthChoiceLeaving] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isEntering, setIsEntering] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -148,6 +200,16 @@ function OnboardingFlow({
     },
     [],
   );
+
+  useEffect(() => {
+    const handlePageShow = () => {
+      setOauthBusy(null);
+      setOauthError(null);
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
 
   const transitionPanel = useCallback((afterTransition: () => void) => {
     if (transitionInProgress.current) return;
@@ -248,11 +310,13 @@ function OnboardingFlow({
   ]);
 
   useEffect(() => {
-    if (!persistDraft) return;
+    if (!persistDraft || showWelcome || showOAuthChoice) return;
 
     saveOnboardingDraft({
       version: 1,
       step,
+      accountChoiceCompleted: true,
+      accountChoicePending: false,
       gender,
       age,
       showName,
@@ -267,6 +331,8 @@ function OnboardingFlow({
     gender,
     nameDetails,
     persistDraft,
+    showOAuthChoice,
+    showWelcome,
     showName,
     step,
     termsAccepted,
@@ -285,7 +351,7 @@ function OnboardingFlow({
     if (!showWelcome) {
       headingRef.current?.focus();
     }
-  }, [showWelcome]);
+  }, [showOAuthChoice, showWelcome]);
 
   useEffect(() => {
     if (step === 3 && showName && nameDetails) {
@@ -357,6 +423,26 @@ function OnboardingFlow({
   const goBack = () => {
     if (transitionInProgress.current || isSubmitting) return;
     setValidationMessage("");
+    if (step === 0) {
+      saveOnboardingDraft({
+        version: 1,
+        step,
+        accountChoiceCompleted: false,
+        accountChoicePending: true,
+        gender,
+        age,
+        showName,
+        nameDetails,
+        displayName,
+        username,
+        termsAccepted,
+      });
+      transitionPanel(() => {
+        setIsOAuthChoiceLeaving(false);
+        setShowOAuthChoice(true);
+      });
+      return;
+    }
     if (step === 4) {
       transitionTo(3);
       return;
@@ -385,12 +471,83 @@ function OnboardingFlow({
     if (isWelcomeLeaving) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setShowWelcome(false);
+      setShowOAuthChoice(true);
       return;
     }
 
     setIsWelcomeLeaving(true);
     welcomeTimer.current = window.setTimeout(() => {
       setShowWelcome(false);
+      setShowOAuthChoice(true);
+      welcomeTimer.current = null;
+    }, 420);
+  };
+
+  const startOAuth = async (provider: OAuthProvider) => {
+    if (oauthBusy !== null || !showOAuthChoice || isOAuthChoiceLeaving) return;
+
+    setOauthBusy(provider);
+    setOauthError(null);
+    saveOnboardingDraft({
+      version: 1,
+      step,
+      accountChoiceCompleted: false,
+      accountChoicePending: true,
+      gender,
+      age,
+      showName,
+      nameDetails,
+      displayName,
+      username,
+      termsAccepted,
+    });
+
+    try {
+      const redirectUrl = new URL(
+        path("/auth/callback"),
+        window.location.origin,
+      );
+      redirectUrl.searchParams.set("next", path("/"));
+
+      const { data, error } = await getSupabaseClient().auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: redirectUrl.toString() },
+      });
+      if (error) throw error;
+      if (!data.url) {
+        throw new Error("Authentication redirect was not returned.");
+      }
+    } catch (error) {
+      clearOnboardingDraft();
+      setOauthError(getOAuthSignInErrorMessage(error, t));
+      setOauthBusy(null);
+    }
+  };
+
+  const continueAsGuest = () => {
+    if (oauthBusy !== null || isOAuthChoiceLeaving) return;
+    saveOnboardingDraft({
+      version: 1,
+      step,
+      accountChoiceCompleted: true,
+      accountChoicePending: false,
+      gender,
+      age,
+      showName,
+      nameDetails,
+      displayName,
+      username,
+      termsAccepted,
+    });
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setShowOAuthChoice(false);
+      return;
+    }
+
+    setIsOAuthChoiceLeaving(true);
+    welcomeTimer.current = window.setTimeout(() => {
+      setShowOAuthChoice(false);
+      setIsOAuthChoiceLeaving(false);
       welcomeTimer.current = null;
     }, 420);
   };
@@ -398,7 +555,7 @@ function OnboardingFlow({
   return (
     <main
       className={`${styles.screen} ${
-        showWelcome ? styles.welcomeScreen : ""
+        showWelcome || showOAuthChoice ? styles.welcomeScreen : ""
       } ${isEntering ? styles.screenEntering : ""}`}
       dir={locale === "ar" ? "rtl" : "ltr"}
       lang={locale}
@@ -429,7 +586,7 @@ function OnboardingFlow({
                 <span>WANAS</span>
               </span>
               <span className={styles.welcomeLogoMark}>
-                <Sparkles size={25} aria-hidden="true" />
+                <BrandMark size={25} />
               </span>
             </div>
             <p className={styles.welcomeDescription}>
@@ -455,13 +612,164 @@ function OnboardingFlow({
             </button>
           </div>
         </section>
+      ) : showOAuthChoice ? (
+        <section
+          className={`${styles.welcomeStage} ${
+            isOAuthChoiceLeaving ? styles.welcomeLeaving : ""
+          }`}
+          aria-labelledby="oauth-choice-title"
+        >
+          <div className={styles.welcomeOrbit} aria-hidden="true" />
+          <div className={`${styles.welcomeContent} ${styles.oauthChoiceContent}`}>
+            <div className={styles.welcomeBrand} aria-label="وَنَس WANAS">
+              <span className={styles.welcomeWordmark}>
+                <strong>وَنَس</strong>
+                <span>WANAS</span>
+              </span>
+              <span className={styles.welcomeLogoMark}>
+                <BrandMark size={25} />
+              </span>
+            </div>
+            <div className={styles.oauthChoiceProgressHeader}>
+              <span className={styles.oauthChoiceProgressLabel}>
+                {t("الخطوة {current} من {total}")
+                  .replace(
+                    "{current}",
+                    new Intl.NumberFormat(locale).format(1),
+                  )
+                  .replace(
+                    "{total}",
+                    new Intl.NumberFormat(locale).format(6),
+                  )}
+              </span>
+              <div
+                className={styles.oauthChoiceProgressTrack}
+                role="progressbar"
+                aria-valuemin={1}
+                aria-valuemax={6}
+                aria-valuenow={1}
+                aria-label={t("تقدم الإعداد")}
+              >
+                <span />
+              </div>
+            </div>
+            <h1
+              id="oauth-choice-title"
+              className={`${styles.welcomeQuestion} ${styles.oauthChoiceQuestion}`}
+              ref={headingRef}
+              tabIndex={-1}
+            >
+              {t("هل ترغب بتسجيل الدخول لمزامنة حسابك؟")}
+            </h1>
+            <p
+              className={`${styles.welcomeDescription} ${styles.oauthChoiceDescription}`}
+            >
+              {t(
+                "استخدم Google أو GitHub لمزامنة حسابك عبر أجهزتك، أو تابع كضيف بحساب منفصل.",
+              )}
+            </p>
+            <div className={styles.welcomeOAuthRow}>
+              <button
+                className={styles.welcomeOAuthButton}
+                type="button"
+                disabled={oauthBusy !== null || isOAuthChoiceLeaving}
+                onClick={() => void startOAuth("google")}
+              >
+                {oauthBusy === "google" ? (
+                  <LoaderCircle
+                    className={styles.welcomeOAuthSpinner}
+                    size={17}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <svg
+                    className={styles.welcomeGoogleMark}
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      fill="currentColor"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.09-1.93 3.28-4.77 3.28-8.09z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l3.66-2.84z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M12 5.27c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.99 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.63 6.16-4.63z"
+                    />
+                  </svg>
+                )}
+                <span>
+                  {oauthBusy === "google" ? t("جارٍ التحويل...") : "Google"}
+                </span>
+              </button>
+              <span className={styles.welcomeOAuthDivider} aria-hidden="true">
+                |
+              </span>
+              <button
+                className={styles.welcomeOAuthButton}
+                type="button"
+                disabled={oauthBusy !== null || isOAuthChoiceLeaving}
+                onClick={() => void startOAuth("github")}
+              >
+                {oauthBusy === "github" ? (
+                  <LoaderCircle
+                    className={styles.welcomeOAuthSpinner}
+                    size={17}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <svg
+                    className={styles.welcomeGithubMark}
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      fill="currentColor"
+                      d="M12 .7a11.3 11.3 0 0 0-3.6 22c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.6-1.3-1.6-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.2 1.8 1.2 1 .1.7 2.4 3.4 1.7.1-.8.4-1.3.7-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.1 1.2a10.7 10.7 0 0 1 5.7 0c2.1-1.4 3.1-1.2 3.1-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.5-2.7 5.5-5.4 5.8.4.3.8 1 .8 2v3c0 .4.2.7.8.6A11.3 11.3 0 0 0 12 .7z"
+                    />
+                  </svg>
+                )}
+                <span>
+                  {oauthBusy === "github" ? t("جارٍ التحويل...") : "GitHub"}
+                </span>
+              </button>
+            </div>
+            {oauthError && (
+              <p className={styles.welcomeOAuthError} role="alert">
+                {oauthError}
+              </p>
+            )}
+            <button
+              className={styles.oauthGuestButton}
+              type="button"
+              onClick={continueAsGuest}
+              disabled={oauthBusy !== null || isOAuthChoiceLeaving}
+            >
+              {t("المتابعة كضيف بحساب منفصل")}
+              <ArrowLeft
+                size={17}
+                className={styles.directionalArrow}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </section>
       ) : (
       <>
       <div className={styles.shell}>
         <header className={styles.topBar}>
           <div className={styles.brand} aria-label="وَنَس WANAS">
             <span className={styles.brandMark}>
-              <Sparkles size={18} aria-hidden="true" />
+              <BrandMark size={18} />
             </span>
             <span className={styles.brandText}>
               <strong>وَنَس</strong>
@@ -474,20 +782,20 @@ function OnboardingFlow({
           <div className={styles.progressHeader}>
             <span className={styles.progressLabel}>
               {t("الخطوة {current} من {total}")
-                .replace("{current}", new Intl.NumberFormat(locale).format(step + 1))
-                .replace("{total}", new Intl.NumberFormat(locale).format(5))}
+                .replace("{current}", new Intl.NumberFormat(locale).format(step + 2))
+                .replace("{total}", new Intl.NumberFormat(locale).format(6))}
             </span>
             <div
               className={styles.progressTrack}
               role="progressbar"
               aria-valuemin={1}
-              aria-valuemax={5}
-              aria-valuenow={step + 1}
+              aria-valuemax={6}
+              aria-valuenow={step + 2}
               aria-label={t("تقدم الإعداد")}
             >
               <span
                 className={styles.progressValue}
-                style={{ width: `${((step + 1) / 5) * 100}%` }}
+                style={{ width: `${((step + 2) / 6) * 100}%` }}
               />
             </div>
           </div>
@@ -850,21 +1158,19 @@ function OnboardingFlow({
               )}
 
               <div className={styles.actions}>
-                {step > 0 && (
-                  <button
-                    className={styles.backButton}
-                    type="button"
-                    onClick={goBack}
-                    disabled={isTransitioning || isEntering || isSubmitting}
-                  >
-                    <ArrowRight
-                      size={17}
-                      className={styles.directionalArrow}
-                      aria-hidden="true"
-                    />
-                    {t("السابق")}
-                  </button>
-                )}
+                <button
+                  className={styles.backButton}
+                  type="button"
+                  onClick={goBack}
+                  disabled={isTransitioning || isEntering || isSubmitting}
+                >
+                  <ArrowRight
+                    size={17}
+                    className={styles.directionalArrow}
+                    aria-hidden="true"
+                  />
+                  {t("السابق")}
+                </button>
                 {(step === 0 || (step === 3 && showName !== null)) && (
                   <button
                     className={styles.primaryButton}
@@ -1046,17 +1352,16 @@ function OnboardingFlow({
       </div>
       {isEntering && (
         <div className={styles.entryTransition} aria-hidden="true">
-          <span className={styles.entryPortal} dir="rtl">
-            <Image
-              className={styles.entryLogoImage}
-              src="/icon.svg"
-              width={48}
-              height={48}
-              alt=""
-            />
-            <span className={styles.entryLogoText}>
+          <span
+            className={styles.entryPortal}
+            dir={locale === "ar" ? "rtl" : "ltr"}
+          >
+            <span className={styles.welcomeWordmark}>
               <strong>وَنَس</strong>
               <span>WANAS</span>
+            </span>
+            <span className={styles.entryLogoMark}>
+              <BrandMark size={32} />
             </span>
           </span>
         </div>

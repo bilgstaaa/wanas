@@ -57,7 +57,7 @@ export type Database = {
           id: string;
           visitor_id: string;
           auth_user_id: string;
-          provider: "google" | "facebook" | "github";
+          provider: "google" | "github";
           provider_subject: string;
           created_at: string;
         },
@@ -65,7 +65,7 @@ export type Database = {
           id?: string;
           visitor_id: string;
           auth_user_id: string;
-          provider: "google" | "facebook" | "github";
+          provider: "google" | "github";
           provider_subject: string;
           created_at?: string;
         }

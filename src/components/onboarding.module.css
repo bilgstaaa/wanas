@@ -214,9 +214,178 @@
   background: #f0d7a4;
 }
 
+.welcomeOAuthRow {
+  display: flex;
+  width: min(100%, 360px);
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  animation: welcomeReveal 800ms 1450ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.oauthChoiceContent {
+  padding: clamp(24px, 5vh, 42px) 18px;
+}
+
+.oauthChoiceProgressHeader {
+  display: flex;
+  width: min(100%, 360px);
+  align-items: center;
+  gap: 14px;
+  margin-top: 24px;
+  animation: welcomeReveal 800ms 350ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.oauthChoiceProgressLabel {
+  flex: 0 0 auto;
+  color: #e2c58d;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.oauthChoiceProgressTrack {
+  height: 5px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(245 240 230 / 12%);
+}
+
+.oauthChoiceProgressTrack > span {
+  display: block;
+  width: 16.6667%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #c2a66f, #e2c58d);
+}
+
+.oauthChoiceQuestion {
+  margin-top: 16px;
+  animation-delay: 650ms;
+}
+
+.oauthChoiceDescription {
+  max-width: 43ch;
+  margin-top: 12px;
+  animation-delay: 850ms;
+}
+
+.oauthChoiceContent .welcomeOAuthRow {
+  margin-top: 20px;
+  animation-delay: 1050ms;
+}
+
+.oauthGuestButton {
+  display: inline-flex;
+  width: min(100%, 360px);
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 18px 0 0;
+  padding: 0 17px;
+  border: 1px solid #e2c58d;
+  border-radius: 14px;
+  background: #e2c58d;
+  color: #102019;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+  animation: welcomeReveal 800ms 1250ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.oauthGuestButton:hover {
+  transform: translateY(-1px);
+  border-color: #f0d7a4;
+  background: #f0d7a4;
+}
+
+.oauthGuestButton:focus-visible {
+  outline: 2px solid #e2c58d;
+  outline-offset: 3px;
+}
+
+.welcomeOAuthButton {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 52px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid rgb(226 197 141 / 27%);
+  border-radius: 14px;
+  background: rgb(255 250 241 / 4%);
+  color: #f5f0e6;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.welcomeOAuthButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgb(226 197 141 / 68%);
+  background: rgb(226 197 141 / 8%);
+}
+
+.welcomeOAuthButton:focus-visible {
+  outline: 2px solid #e2c58d;
+  outline-offset: 3px;
+}
+
+.welcomeOAuthButton:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.welcomeGoogleMark,
+.welcomeGithubMark {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+.welcomeOAuthDivider {
+  flex: 0 0 auto;
+  color: rgb(226 197 141 / 43%);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.welcomeOAuthError {
+  max-width: 42ch;
+  margin: 10px 0 0;
+  color: #e6aaa1;
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.welcomeOAuthSpinner {
+  animation: welcomeOAuthSpin 900ms linear infinite;
+}
+
 .welcomeLeaving .welcomeContent,
 .welcomeLeaving .welcomeSkip {
   animation: welcomeExit 420ms cubic-bezier(0.6, 0, 0.8, 0.25) both;
+}
+
+@keyframes welcomeOAuthSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .ambientGlow {
@@ -284,31 +453,11 @@
   animation: entrySeal 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.entryLogoImage {
-  display: block;
+.entryLogoMark {
+  display: grid;
   width: 48px;
   height: 48px;
-}
-
-.entryLogoText {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  line-height: 1;
-  text-align: start;
-}
-
-.entryLogoText strong {
-  color: #f5f0e6;
-  font-size: 19px;
-  font-weight: 750;
-}
-
-.entryLogoText span {
-  color: #e2c58d;
-  font-size: 10px;
-  font-weight: 750;
-  letter-spacing: 0.16em;
+  place-items: center;
 }
 
 .entryPortal::before,
@@ -1287,6 +1436,14 @@
     margin-top: 30px;
   }
 
+  .oauthChoiceQuestion {
+    margin-top: 16px;
+  }
+
+  .oauthChoiceDescription {
+    margin-top: 12px;
+  }
+
   .shell {
     min-height: calc(100dvh - 32px);
     gap: 14px;
@@ -1334,6 +1491,7 @@
   .choice,
   .primaryButton,
   .backButton,
+  .oauthGuestButton,
   .cinematicDots span,
   .welcomeSkip {
     transition: none;
@@ -1346,8 +1504,19 @@
   .welcomeDescription,
   .welcomeQuestion,
   .welcomeStart,
+  .welcomeOAuthRow,
+  .oauthChoiceProgressHeader,
+  .oauthGuestButton,
   .welcomeLeaving .welcomeContent,
   .welcomeLeaving .welcomeSkip {
+    animation: none;
+  }
+
+  .welcomeOAuthButton {
+    transition: none;
+  }
+
+  .welcomeOAuthSpinner {
     animation: none;
   }
 

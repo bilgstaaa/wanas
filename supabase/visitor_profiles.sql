@@ -56,7 +56,7 @@ create table if not exists public.visitor_profile_identities (
   auth_user_id uuid not null references auth.users (id) on delete cascade,
   provider text not null
     constraint visitor_profile_identities_provider_check
-      check (provider in ('google', 'facebook', 'github')),
+      check (provider in ('google', 'github')),
   provider_subject text not null,
   created_at timestamptz not null default now(),
   constraint visitor_profile_identities_auth_provider_unique
@@ -65,8 +65,17 @@ create table if not exists public.visitor_profile_identities (
     unique (provider, provider_subject)
 );
 
+do $$
+begin
+  alter table public.visitor_profile_identities
+    drop constraint if exists visitor_profile_identities_provider_check;
+  alter table public.visitor_profile_identities
+    add constraint visitor_profile_identities_provider_check
+      check (provider in ('google', 'github'));
+end $$;
+
 comment on table public.visitor_profile_identities is
-  'Server-only mapping for future Google, Facebook, or GitHub sign-in identities.';
+  'Server-only mapping for future Google or GitHub sign-in identities.';
 
 alter table public.visitor_profiles enable row level security;
 alter table public.visitor_profile_security enable row level security;

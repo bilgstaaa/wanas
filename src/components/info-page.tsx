@@ -5,11 +5,11 @@ import {
   ArrowRight,
   Globe,
   Heart,
-  MessageCircle,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import styles from "./info-page.module.css";
+import BrandMark from "@/components/brand-mark";
 import { useLocale } from "@/components/locale-provider";
 import LocaleSwitcher from "@/components/locale-switcher";
 
@@ -39,8 +39,7 @@ export default function InfoPage({
         <div className={styles.headerInner}>
           <Link className={styles.brand} href={path("/")} aria-label={t("العودة إلى وَنَس")}>
             <span className={styles.brandMark}>
-              <MessageCircle size={20} />
-              <span>✦</span>
+              <BrandMark size={20} />
             </span>
             <span className={styles.brandName}>
               <strong>وَنَس</strong>

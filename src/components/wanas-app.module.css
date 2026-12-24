@@ -134,14 +134,6 @@
   color: var(--wanas-sand);
 }
 
-.brandSpark {
-  position: absolute;
-  top: 4px;
-  inset-inline-end: 4px;
-  color: var(--wanas-ivory);
-  font-size: 10px;
-}
-
 .brandName {
   display: flex;
   flex-direction: column;
@@ -1114,12 +1106,20 @@
 
 .privacyNote {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 7px 14px;
   margin: 15px 0 0;
   color: #7d857f;
   font-size: 10px;
+}
+
+.privacyNoteItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
 }
 
 .privacyNote svg {
@@ -1162,6 +1162,28 @@
   width: 100%;
   gap: 9px;
   margin-top: 15px;
+}
+
+.retentionNotice {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgb(226 197 141 / 38%);
+  border-radius: 12px;
+  background: #fffaf0;
+  color: #6d624a;
+  font-size: 10px;
+  line-height: 1.65;
+  text-align: start;
+}
+
+.retentionNotice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #92733f;
 }
 
 .waitingTimer {
@@ -1879,14 +1901,6 @@
   border-radius: 13px;
   background: rgb(245 240 230 / 7%);
   color: var(--wanas-sand);
-}
-
-.footerBrandMark span {
-  position: absolute;
-  top: 2px;
-  inset-inline-end: 4px;
-  color: var(--wanas-ivory);
-  font-size: 9px;
 }
 
 .footerBrand > span:last-child {
@@ -5418,6 +5432,59 @@
 }
 
 :global(html[data-theme="dark"]) .appShell .chatMain .waitingTimer time {
+  color: var(--text-primary);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .matchConnectionStatus {
+  color: var(--success);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .matchStatusDot {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .waitingTimer {
+  color: var(--text-secondary);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .waitingTimer svg,
+:global(html[data-theme="dark"]) .appShell .lobbyMain .icebreakerSuggestion svg {
+  color: var(--warning);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .waitingTimer time {
+  color: var(--text-primary);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .retentionNotice {
+  border-color: rgb(226 197 141 / 34%);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .retentionNotice svg {
+  color: var(--warning);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .privacyNote {
+  color: var(--text-secondary);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .privacyNote svg {
+  color: var(--warning);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .icebreakerSuggestion {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgb(226 197 141 / 24%);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+:global(html[data-theme="dark"]) .appShell .lobbyMain .icebreakerSuggestion strong {
   color: var(--text-primary);
 }
 

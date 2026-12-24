@@ -22,13 +22,15 @@ export function getSupabaseClient() {
     ].filter(Boolean);
 
     throw new Error(
-      `Missing required environment variable(s): ${missingVariables.join(", ")}. ` +
-        "Copy .env.example to .env.local and set them before using Supabase.",
+      `Missing required environment variable(s) for the database connection (${missingVariables.length} setting(s)). ` +
+        "Configure them in the server environment before using the app.",
     );
   }
 
   if (!supabaseClient) {
-    supabaseClient = createClient<Database>(supabaseUrl, supabaseAnonKey);
+    supabaseClient = createClient<Database>(supabaseUrl, supabaseAnonKey, {
+      auth: { detectSessionInUrl: false },
+    });
   }
 
   return supabaseClient;

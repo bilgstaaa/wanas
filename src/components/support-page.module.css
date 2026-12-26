@@ -1,0 +1,491 @@
+.contactBanner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: 38px;
+  padding: clamp(25px, 4vw, 39px);
+  border: 1px solid rgb(226 197 141 / 36%);
+  border-radius: 23px;
+  background:
+    radial-gradient(
+      ellipse at 86% 10%,
+      rgb(226 197 141 / 15%),
+      transparent 45%
+    ),
+    linear-gradient(128deg, #173d35, #1d493e);
+  color: #f5f0e6;
+  box-shadow: 0 20px 46px rgb(23 61 53 / 15%);
+}
+
+.contactBanner::before,
+.contactBanner::after {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  content: "";
+}
+
+.contactBanner::before {
+  top: -185px;
+  right: -94px;
+  width: 320px;
+  height: 320px;
+  border: 1px solid rgb(226 197 141 / 16%);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 24px rgb(226 197 141 / 3%),
+    0 0 0 52px rgb(226 197 141 / 2%);
+}
+
+.contactBanner::after {
+  bottom: -128px;
+  left: -95px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgb(169 216 184 / 10%),
+    transparent 68%
+  );
+  filter: blur(2px);
+}
+
+.bannerContent {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(20px, 4vw, 42px);
+}
+
+.bannerBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.bannerBrandMark {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 56%);
+  border-radius: 18px;
+  background: rgb(245 240 230 / 6%);
+  color: #e2c58d;
+}
+
+.bannerBrandName {
+  display: grid;
+  gap: 2px;
+}
+
+.bannerBrandName strong {
+  color: #fffefa;
+  font-size: 20px;
+}
+
+.bannerBrandName small {
+  color: rgb(245 240 230 / 80%);
+  direction: ltr;
+  font-size: 9px;
+  letter-spacing: 0.15em;
+}
+
+.bannerText {
+  min-width: 0;
+}
+
+.contactBadge {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border: 1px solid rgb(226 197 141 / 40%);
+  border-radius: 999px;
+  background: rgb(245 240 230 / 7%);
+  color: #e9d5a9;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.bannerText h1 {
+  margin: 13px 0 7px;
+  color: #fffefa;
+  font-size: clamp(27px, 4vw, 42px);
+  letter-spacing: -0.035em;
+  line-height: 1.3;
+}
+
+.bannerText > p {
+  max-width: 620px;
+  margin: 0;
+  color: rgb(245 240 230 / 78%);
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+.contentColumn {
+  display: grid;
+  min-width: 0;
+  gap: 29px;
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sectionIcon,
+.contactIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 62%);
+  border-radius: 12px;
+  background: rgb(255 253 249 / 70%);
+  color: var(--warning);
+}
+
+.sectionIcon {
+  width: 34px;
+  height: 34px;
+}
+
+.sectionHeading h2 {
+  margin: 0;
+  color: #173d35;
+  font-size: 17px;
+}
+
+.contactGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+
+.contactCard {
+  scroll-margin-top: 24px;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 17px 15px 15px;
+  border: 1px solid rgb(226 197 141 / 45%);
+  border-radius: 17px;
+  background: rgb(255 253 249 / 88%);
+  box-shadow: 0 12px 28px rgb(37 45 41 / 5%);
+}
+
+.contactIcon {
+  width: 42px;
+  height: 42px;
+  margin-bottom: 13px;
+  border-color: rgb(35 100 73 / 15%);
+  background: rgb(35 100 73 / 8%);
+  color: #236449;
+}
+
+.contactCard h3 {
+  min-height: 42px;
+  margin: 0 0 7px;
+  color: #173d35;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.contactCard > p {
+  flex: 1 1 auto;
+  margin: 0 0 14px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.9;
+}
+
+.emailLink {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+  color: #236449;
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.emailLink bdi {
+  unicode-bidi: isolate;
+}
+
+.emailLink:hover {
+  color: #173d35;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.contactActions {
+  display: flex;
+  width: 100%;
+}
+
+.emailButton {
+  display: inline-flex;
+  min-height: 36px;
+  width: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid rgb(23 61 53 / 16%);
+  border-radius: 10px;
+  background: #fffefa;
+  color: #31564b;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+.emailButton:hover {
+  transform: translateY(-1px);
+  border-color: rgb(169 135 78 / 68%);
+  background: #fffaf0;
+  color: #173d35;
+}
+
+.emailButton:focus-visible,
+.quickLinks a:focus-visible {
+  outline: 2px solid #a9874e;
+  outline-offset: 3px;
+}
+
+.emailButton {
+  border-color: #173d35;
+  background: #173d35;
+  color: #f5f0e6;
+}
+
+.emailButton:hover {
+  border-color: #235348;
+  background: #235348;
+  color: #fffefa;
+}
+
+.questions {
+  min-width: 0;
+}
+
+.questionList {
+  display: grid;
+  gap: 9px;
+}
+
+.questionCard {
+  padding: 13px 15px;
+  border: 1px solid rgb(226 197 141 / 40%);
+  border-radius: 13px;
+  background: rgb(255 253 249 / 74%);
+}
+
+.questionCard h3 {
+  margin: 0 0 5px;
+  color: #173d35;
+  font-size: 11px;
+}
+
+.questionCard p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.9;
+}
+
+.quickLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 28px;
+}
+
+.quickLinks a {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid rgb(23 61 53 / 13%);
+  border-radius: 10px;
+  background: rgb(255 253 249 / 78%);
+  color: #31564b;
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.quickLinks a:hover {
+  border-color: rgb(169 135 78 / 68%);
+  background: #fffaf0;
+  color: #173d35;
+}
+
+:global(html[data-theme="dark"]) .sectionIcon,
+:global(html[data-theme="dark"]) .contactIcon {
+  border-color: var(--border-color);
+  background: var(--bg-surface);
+  color: #e2c58d;
+}
+
+:global(html[data-theme="dark"]) .contactBanner {
+  border-color: rgb(226 197 141 / 30%);
+  background:
+    radial-gradient(
+      ellipse at 86% 10%,
+      rgb(226 197 141 / 11%),
+      transparent 45%
+    ),
+    linear-gradient(128deg, #102f29, #173b32);
+  box-shadow: 0 20px 46px rgb(0 0 0 / 24%);
+}
+
+:global(html[data-theme="dark"]) .bannerBrandMark,
+:global(html[data-theme="dark"]) .contactBadge {
+  border-color: rgb(226 197 141 / 44%);
+  background: rgb(245 240 230 / 5%);
+}
+
+:global(html[data-theme="dark"]) .sectionHeading h2,
+:global(html[data-theme="dark"]) .contactCard h3,
+:global(html[data-theme="dark"]) .questionCard h3 {
+  color: var(--text-primary);
+}
+
+:global(html[data-theme="dark"]) .contactCard,
+:global(html[data-theme="dark"]) .questionCard {
+  border-color: var(--border-color);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-soft);
+}
+
+:global(html[data-theme="dark"]) .contactCard > p,
+:global(html[data-theme="dark"]) .questionCard p {
+  color: var(--text-secondary);
+}
+
+:global(html[data-theme="dark"]) .emailLink {
+  color: #a9d8b8;
+}
+
+:global(html[data-theme="dark"]) .emailLink:hover {
+  color: #e2c58d;
+}
+
+:global(html[data-theme="dark"]) .quickLinks a {
+  border-color: var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+:global(html[data-theme="dark"]) .quickLinks a:hover {
+  border-color: rgb(226 197 141 / 48%);
+  background: #26342d;
+  color: #fff8e9;
+}
+
+:global(html[data-theme="dark"]) .emailButton {
+  border-color: rgb(226 197 141 / 38%);
+  background: #173d35;
+  color: #f5f0e6;
+}
+
+:global(html[data-theme="dark"]) .emailButton:hover {
+  background: #235348;
+}
+
+@media (max-width: 980px) {
+  .contactGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .contactBanner {
+    margin-bottom: 30px;
+    padding: 25px 21px;
+  }
+
+  .bannerContent {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 17px;
+  }
+
+  .bannerBrandMark {
+    width: 50px;
+    height: 50px;
+    border-radius: 15px;
+  }
+
+  .contactGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .contactBanner {
+    padding: 21px 17px;
+    border-radius: 19px;
+  }
+
+  .bannerText h1 {
+    font-size: 28px;
+  }
+
+  .bannerText > p {
+    font-size: 11px;
+  }
+
+  .contactCard {
+    padding: 16px 14px;
+  }
+
+  .contactCard h3 {
+    min-height: 0;
+  }
+
+  .emailButton {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emailButton,
+  .quickLinks a {
+    transition: none;
+  }
+
+  .emailButton:hover,
+  .quickLinks a:hover {
+    transform: none;
+  }
+}

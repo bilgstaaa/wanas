@@ -37,6 +37,47 @@ create unique index if not exists visitor_profiles_username_lower_idx
   on public.visitor_profiles (lower(username))
   where username is not null;
 
+create or replace function public.enforce_new_visitor_username_policy()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.username is not distinct from old.username then
+      return new;
+    end if;
+  end if;
+
+  if new.username is null then
+    return new;
+  end if;
+
+  if char_length(new.username) not between 3 and 20
+    or new.username !~ '^[a-z0-9]+(_{1,2}[a-z0-9]+)*$'
+    or new.username !~ '[a-z]'
+    or new.username = any(array[
+      'admin', 'wanas', 'support', 'mod', 'moderator', 'official', 'system'
+    ])
+    or new.username ~ '(.)\1{4,}'
+    or new.username ~ '(01234|12345|23456|34567|45678|56789|67890|98765|87654|76543|65432|54321|43210|abcde|bcdef|cdefg|defgh|efghi|fghij|ghijk|hijkl|ijklm|jklmn|klmno|lmnop|mnopq|nopqr|opqrs|pqrst|qrstu|rstuv|stuvw|tuvwx|uvwxy|vwxyz|zyxwv|yxwvu|xwvut|wvuts|vutsr|utsrq|tsrqp|srqpo|rqpon|qponm|ponml|onmlk|nmlkj|mlkji|lkjih|kjihg|jihgf|ihgfe|hgfed|gfedc|fedcb|edcba|qwerty|asdfgh|zxcvbn|poiuyt|lkjhgf|mnbvcx)' then
+    raise exception 'Invalid username policy violation.'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.enforce_new_visitor_username_policy()
+  from public, anon, authenticated;
+
+drop trigger if exists visitor_profiles_username_policy_trigger
+  on public.visitor_profiles;
+create trigger visitor_profiles_username_policy_trigger
+  before insert or update on public.visitor_profiles
+  for each row execute function public.enforce_new_visitor_username_policy();
+
 create table if not exists public.visitor_profile_security (
   visitor_id uuid primary key
     references public.visitor_profiles (visitor_id) on delete cascade,

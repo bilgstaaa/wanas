@@ -1,6 +1,11 @@
 import { isIP } from "node:net";
 import { createClient } from "@supabase/supabase-js";
-import { ONBOARDING_AGE_RANGES, ONBOARDING_USERNAME_PATTERN } from "@/lib/onboarding";
+import {
+  getOnboardingUsernameError,
+  getOnboardingUsernameSuggestions,
+  ONBOARDING_AGE_RANGES,
+  ONBOARDING_USERNAME_PATTERN,
+} from "@/lib/onboarding";
 import type { Database } from "@/lib/database.types";
 
 const VISITOR_ID_PATTERN =
@@ -81,6 +86,111 @@ async function readRequestBody(request: Request): Promise<string | null> {
   return new TextDecoder().decode(body);
 }
 
+export async function GET(request: Request) {
+  if (!isSameOrigin(request)) return errorResponse("الطلب غير صالح.", 403);
+
+  const searchParams = new URL(request.url).searchParams;
+  const visitorId = searchParams.get("visitorId");
+  const requestedUsername = searchParams.get("username");
+  if (!visitorId || !VISITOR_ID_PATTERN.test(visitorId)) {
+    return errorResponse("معرّف ملف الزائر غير صالح.", 400);
+  }
+  const username = requestedUsername?.toLowerCase() ?? null;
+  if (username !== null && getOnboardingUsernameError(username)) {
+    return errorResponse("اسم المستخدم غير صالح.", 400);
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.error("Visitor username status requires server-side Supabase credentials.");
+    return errorResponse("التحقق من اسم المستخدم غير مهيأ على الخادم.", 503);
+  }
+
+  try {
+    const supabase = createClient<Database>(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        persistSession: false,
+      },
+    });
+    if (username) {
+      const { data: existing, error: existingError } = await supabase
+        .from("visitor_profiles")
+        .select("visitor_id")
+        .ilike("username", username)
+        .neq("visitor_id", visitorId)
+        .maybeSingle();
+
+      if (existingError) {
+        console.error("Could not check username availability", existingError.code);
+        return errorResponse("تعذّر التحقق من توفر اسم المستخدم.", 500);
+      }
+
+      let suggestions: string[] = [];
+      if (existing) {
+        const candidates = getOnboardingUsernameSuggestions(username);
+        if (candidates.length > 0) {
+          const candidateFilter = candidates
+            .map((candidate) => `username.ilike.${candidate}`)
+            .join(",");
+          const { data: matches, error: candidateError } = await supabase
+            .from("visitor_profiles")
+            .select("username")
+            .or(candidateFilter)
+            .neq("visitor_id", visitorId);
+
+          if (candidateError) {
+            console.error(
+              "Could not check username suggestions",
+              candidateError.code,
+            );
+            return errorResponse("تعذّر التحقق من اقتراحات اسم المستخدم.", 500);
+          }
+
+          const takenCandidates = new Set(
+            matches
+              .map((match) => match.username?.toLowerCase())
+              .filter((match): match is string => Boolean(match)),
+          );
+          suggestions = candidates
+            .filter((candidate) => !takenCandidates.has(candidate))
+            .slice(0, 5);
+        }
+      }
+
+      return Response.json(
+        { available: !existing, suggestions },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const { data, error } = await supabase
+      .from("visitor_profiles")
+      .select("username")
+      .eq("visitor_id", visitorId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Could not check visitor username status", error.code);
+      return errorResponse("تعذّر التحقق من حالة اسم المستخدم.", 500);
+    }
+    if (!data) return errorResponse("ملف الزائر غير موجود.", 404);
+
+    return Response.json(
+      { usernameCleared: data.username === null },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error: unknown) {
+    console.error(
+      "Visitor username status check failed unexpectedly.",
+      error instanceof Error ? error.message : error,
+    );
+    return errorResponse("تعذّر التحقق من حالة اسم المستخدم.", 500);
+  }
+}
+
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return errorResponse("الطلب غير صالح.", 403);
 
@@ -131,15 +241,16 @@ export async function POST(request: Request) {
     typeof displayName === "string" ? displayName.trim() : null;
   const normalizedUsername =
     typeof username === "string"
-      ? username.trim().replace(/^@+/, "").toLowerCase()
+      ? username.toLowerCase()
       : null;
   const validOptionalName =
     showName === true &&
     normalizedDisplayName !== null &&
     normalizedDisplayName.length >= 2 &&
     normalizedDisplayName.length <= 40 &&
-    (normalizedUsername === null ||
-      ONBOARDING_USERNAME_PATTERN.test(normalizedUsername));
+    normalizedUsername !== null &&
+    ONBOARDING_USERNAME_PATTERN.test(normalizedUsername) &&
+    getOnboardingUsernameError(normalizedUsername) === null;
   const validHiddenName =
     showName === false && displayName === null && username === null;
 
@@ -256,7 +367,7 @@ export async function PATCH(request: Request) {
     typeof displayName === "string" ? displayName.trim() : "";
   const normalizedUsername =
     typeof username === "string"
-      ? username.trim().replace(/^@+/, "").toLowerCase()
+      ? username.toLowerCase()
       : "";
 
   if (
@@ -265,6 +376,7 @@ export async function PATCH(request: Request) {
     normalizedDisplayName.length < 2 ||
     normalizedDisplayName.length > 40 ||
     !ONBOARDING_USERNAME_PATTERN.test(normalizedUsername) ||
+    getOnboardingUsernameError(normalizedUsername) !== null ||
     typeof showName !== "boolean"
   ) {
     return errorResponse("اسم العرض أو اسم المستخدم غير صالح.", 400);

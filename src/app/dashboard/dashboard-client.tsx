@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowRight,
   Ban,
+  BellRing,
   Check,
   CircleAlert,
   CircleHelp,
@@ -42,13 +43,22 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type FormEvent,
+  type KeyboardEvent,
 } from "react";
 import Link from "next/link";
 import type { Database } from "@/lib/database.types";
 import LocaleSwitcher from "@/components/locale-switcher";
 import { useLocale } from "@/components/locale-provider";
+import { getDirection, type Locale } from "@/lib/i18n";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import {
+  createDashboardAudioContext,
+  playDashboardTone,
+  unlockDashboardAudio,
+  type DashboardTone,
+} from "@/lib/dashboard-audio";
 import ThemeToggle from "@/components/theme-toggle";
 import styles from "./dashboard.module.css";
 
@@ -128,6 +138,32 @@ type BanTarget = {
   reportId: string | null;
   description: string;
 };
+
+function translateTwoFactorMessage(
+  message: string,
+  locale: Locale,
+  translate: (source: string) => string,
+) {
+  const attemptsMatch =
+    /^رمز التحقق غير صحيح\. تبقى (\d+) محاولات\.$/.exec(message);
+  if (attemptsMatch) {
+    return translate("رمز التحقق غير صحيح. تبقى {attempts} محاولات.").replace(
+      "{attempts}",
+      new Intl.NumberFormat(locale).format(Number(attemptsMatch[1])),
+    );
+  }
+
+  if (message.startsWith("فشل إرسال OTP عبر SMTP")) {
+    return translate("تعذّر إرسال رمز التحقق حاليًا.");
+  }
+
+  if (/failed to fetch|fetch failed/i.test(message)) {
+    return translate("تعذّر الاتصال بالخادم. تحقق من الشبكة وحاول مجددًا.");
+  }
+
+  return translate(message);
+}
+
 type DashboardLoadError = {
   message: string;
   diagnostic: string;
@@ -571,6 +607,9 @@ const ACTION_LABELS: Record<string, string> = {
   insert: "إضافة",
   update: "تعديل",
   delete: "حذف",
+  award_star: "منح نجمة ذهبية",
+  revoke_star: "سحب النجمة الذهبية",
+  clear_username: "مسح اسم المستخدم",
   view_list: "عرض قائمة",
   read_messages: "قراءة رسائل",
   view_participant_ips: "عرض عناوين IP للمشاركين",
@@ -583,6 +622,7 @@ const TARGET_LABELS: Record<string, string> = {
   admin_users: "مشرف",
   banned_ips: "عنوان IP",
   system_settings: "إعدادات النظام",
+  visitor_profile: "ملف زائر",
   reports: "بلاغ",
   chat_room: "غرفة محادثة",
   chat_rooms: "غرف المحادثة",
@@ -715,8 +755,14 @@ export default function DashboardClient() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [twoFactorChallengeId, setTwoFactorChallengeId] = useState("");
   const [otpCode, setOtpCode] = useState("");
+  const [otpDigitValues, setOtpDigitValues] = useState<string[]>(() =>
+    Array.from({ length: 6 }, () => ""),
+  );
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [otpBusy, setOtpBusy] = useState(false);
   const [otpResendSeconds, setOtpResendSeconds] = useState(0);
+  const [otpSentPulse, setOtpSentPulse] = useState(false);
+  const [otpShake, setOtpShake] = useState(false);
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(true);
   const [messageCleanupToast, setMessageCleanupToast] =
@@ -743,6 +789,9 @@ export default function DashboardClient() {
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [quickSearch, setQuickSearch] = useState("");
   const [reportSoundEnabled, setReportSoundEnabled] = useState(false);
+  const [welcomeToastVisible, setWelcomeToastVisible] = useState(false);
+  const [welcomeToastExiting, setWelcomeToastExiting] = useState(false);
+  const [welcomeSoundBlocked, setWelcomeSoundBlocked] = useState(false);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsSaving, setSettingsSaving] = useState(false);
@@ -839,6 +888,12 @@ export default function DashboardClient() {
   const [savingVisitorStarId, setSavingVisitorStarId] = useState<string | null>(
     null,
   );
+  const [visitorUsernameClearTarget, setVisitorUsernameClearTarget] =
+    useState<VisitorProfileEntry | null>(null);
+  const [clearingVisitorUsernameId, setClearingVisitorUsernameId] = useState<
+    string | null
+  >(null);
+  const [visitorUsernameClearError, setVisitorUsernameClearError] = useState("");
   const [visitorSearchDraft, setVisitorSearchDraft] = useState("");
   const [visitorSearch, setVisitorSearch] = useState("");
   const [visitorAccountFilter, setVisitorAccountFilter] =
@@ -854,6 +909,7 @@ export default function DashboardClient() {
   const settingsDirtyRef = useRef(false);
   const reportSoundEnabledRef = useRef(false);
   const reportAudioContextRef = useRef<AudioContext | null>(null);
+  const pendingReportAlertRef = useRef(false);
   const previousPendingReportsRef = useRef<number | null>(null);
   const statsRequestRef = useRef(0);
   const reportsRequestRef = useRef(0);
@@ -863,6 +919,7 @@ export default function DashboardClient() {
   const blockedTermsRequestRef = useRef(0);
   const visitorProfilesRequestRef = useRef(0);
   const visitorStarMutationRef = useRef(false);
+  const visitorUsernameMutationRef = useRef(false);
   const messagesRequestRef = useRef(0);
   const treeRequestRef = useRef(0);
   const treeLoadedRef = useRef(false);
@@ -881,6 +938,24 @@ export default function DashboardClient() {
     }, 5000);
     return () => window.clearTimeout(timeout);
   }, [messageCleanupToast]);
+
+  useEffect(() => {
+    if (!welcomeToastVisible) return;
+    const timeout = window.setTimeout(
+      () => setWelcomeToastExiting(true),
+      4_000,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [welcomeToastVisible]);
+
+  useEffect(() => {
+    if (!welcomeToastExiting) return;
+    const timeout = window.setTimeout(() => {
+      setWelcomeToastVisible(false);
+      setWelcomeToastExiting(false);
+    }, 260);
+    return () => window.clearTimeout(timeout);
+  }, [welcomeToastExiting]);
 
   const canManageAdmins =
     admin?.role === "super_admin" || admin?.can_manage_admins === true;
@@ -996,52 +1071,96 @@ export default function DashboardClient() {
     ],
   );
 
+  const getDashboardAudioContext = useCallback(() => {
+    let context = reportAudioContextRef.current;
+    if (context?.state === "closed") {
+      context = null;
+      reportAudioContextRef.current = null;
+    }
+    if (!context) {
+      context = createDashboardAudioContext();
+      reportAudioContextRef.current = context;
+    }
+    return context;
+  }, []);
+
+  const playDashboardSound = useCallback(
+    (tone: DashboardTone) =>
+      playDashboardTone(getDashboardAudioContext(), tone),
+    [getDashboardAudioContext],
+  );
+
+  const playQueuedReportAlert = useCallback((context: AudioContext) => {
+    if (!pendingReportAlertRef.current) return;
+    if (!reportSoundEnabledRef.current) {
+      pendingReportAlertRef.current = false;
+      return;
+    }
+
+    pendingReportAlertRef.current = false;
+    void playDashboardTone(context, "report").catch((error: unknown) => {
+      pendingReportAlertRef.current =
+        context.state !== "running" && reportSoundEnabledRef.current;
+      console.error("Could not play the queued report alert", error);
+      setMessage("تعذّر تشغيل التنبيه الصوتي.");
+      setMessageIsError(true);
+    });
+  }, []);
+
   const playReportAlert = useCallback(() => {
     if (!reportSoundEnabledRef.current) return;
-
+    pendingReportAlertRef.current = true;
     try {
-      if (typeof window.AudioContext === "undefined") return;
-      const context =
-        reportAudioContextRef.current ?? new window.AudioContext();
-      reportAudioContextRef.current = context;
-
-      const playTone = () => {
-        if (!reportSoundEnabledRef.current) return;
-
-        const oscillator = context.createOscillator();
-        const volume = context.createGain();
-        const startedAt = context.currentTime;
-        oscillator.type = "sine";
-        oscillator.frequency.setValueAtTime(740, startedAt);
-        oscillator.frequency.setValueAtTime(988, startedAt + 0.12);
-        volume.gain.setValueAtTime(0.0001, startedAt);
-        volume.gain.exponentialRampToValueAtTime(0.055, startedAt + 0.025);
-        volume.gain.exponentialRampToValueAtTime(0.0001, startedAt + 0.32);
-        oscillator.connect(volume);
-        volume.connect(context.destination);
-        oscillator.onended = () => {
-          oscillator.disconnect();
-          volume.disconnect();
-        };
-        oscillator.start(startedAt);
-        oscillator.stop(startedAt + 0.34);
-      };
-
-      if (context.state === "suspended") {
-        void context.resume().then(playTone).catch((error: unknown) => {
-          console.error("Could not resume the report alert audio", error);
-          setMessage("تعذّر تشغيل الصوت؛ تحقق من إعدادات الصوت في المتصفح.");
+      const context = getDashboardAudioContext();
+      void unlockDashboardAudio(context)
+        .then(() => playQueuedReportAlert(context))
+        .catch((error: unknown) => {
+          console.error("Could not resume report alert audio", error);
+          setMessage("تعذّر تشغيل التنبيه الصوتي.");
           setMessageIsError(true);
         });
-      } else {
-        playTone();
-      }
     } catch (error) {
       console.error("Could not play the report alert", error);
       setMessage("تعذّر تشغيل التنبيه الصوتي.");
       setMessageIsError(true);
     }
-  }, []);
+  }, [getDashboardAudioContext, playQueuedReportAlert]);
+
+  const playWelcomeToastSound = async () => {
+    try {
+      await playDashboardSound("welcome");
+      setWelcomeSoundBlocked(false);
+    } catch (error) {
+      console.info("Welcome audio requires a user gesture", error);
+      setWelcomeSoundBlocked(true);
+    }
+  };
+
+  const showDashboardWelcomeToast = async (
+    audioUnlock: Promise<boolean>,
+  ) => {
+    let shouldShow = true;
+    try {
+      const key = "wanas-admin-dashboard-welcome-shown";
+      if (window.sessionStorage.getItem(key) === "shown") {
+        shouldShow = false;
+      } else {
+        window.sessionStorage.setItem(key, "shown");
+      }
+    } catch (error) {
+      console.error("Could not save the dashboard welcome session flag", error);
+    }
+    if (!shouldShow) return;
+
+    setWelcomeToastExiting(false);
+    setWelcomeSoundBlocked(false);
+    setWelcomeToastVisible(true);
+    if (await audioUnlock) {
+      await playWelcomeToastSound();
+    } else {
+      setWelcomeSoundBlocked(true);
+    }
+  };
 
   const verifyAdmin = useCallback(async (userId: string) => {
     const client = getSupabaseClient();
@@ -1293,14 +1412,14 @@ export default function DashboardClient() {
     }
   }, [canManageSettings]);
 
-  const loadVisitorProfiles = useCallback(async () => {
+  const loadVisitorProfiles = useCallback(async (silent = false) => {
     if (!canViewVisitorProfiles) return;
 
     const rpcName = "admin_list_visitor_profiles";
     let rpcData: unknown = null;
     const requestId = ++visitorProfilesRequestRef.current;
     const sort = VISITOR_SORT_OPTIONS[visitorSort];
-    setVisitorProfilesLoading(true);
+    if (!silent) setVisitorProfilesLoading(true);
     setVisitorProfilesError(null);
 
     try {
@@ -1355,10 +1474,15 @@ export default function DashboardClient() {
         error,
         diagnostic,
       );
-      setVisitorProfiles([]);
-      setVisitorProfilesError(
-        getVisitorProfilesErrorMessage(error, diagnostic),
-      );
+      if (silent) {
+        setMessage("تعذّرت مزامنة حالة ملفات الزوار.");
+        setMessageIsError(true);
+      } else {
+        setVisitorProfiles([]);
+        setVisitorProfilesError(
+          getVisitorProfilesErrorMessage(error, diagnostic),
+        );
+      }
     } finally {
       if (requestId === visitorProfilesRequestRef.current) {
         setVisitorProfilesLoading(false);
@@ -1375,7 +1499,13 @@ export default function DashboardClient() {
 
   const setVisitorStar = useCallback(
     async (profile: VisitorProfileEntry) => {
-      if (!canViewVisitorProfiles || visitorStarMutationRef.current) return;
+      if (
+        !canViewVisitorProfiles ||
+        visitorStarMutationRef.current ||
+        visitorUsernameMutationRef.current
+      ) {
+        return;
+      }
 
       visitorStarMutationRef.current = true;
       setSavingVisitorStarId(profile.visitor_id);
@@ -1414,6 +1544,7 @@ export default function DashboardClient() {
             : "تم منح النجمة الذهبية للمستخدم.",
         );
         setMessageIsError(false);
+        await loadVisitorProfiles(true);
       } catch (error) {
         const diagnostic = getDashboardErrorDiagnostic(error, {
           name: rpcName,
@@ -1432,6 +1563,79 @@ export default function DashboardClient() {
     },
     [canViewVisitorProfiles, loadVisitorProfiles],
   );
+
+  const clearVisitorUsername = useCallback(async () => {
+    const profile = visitorUsernameClearTarget;
+    if (
+      !profile?.username ||
+      !canViewVisitorProfiles ||
+      visitorStarMutationRef.current ||
+      visitorUsernameMutationRef.current
+    ) {
+      return;
+    }
+
+    visitorUsernameMutationRef.current = true;
+    setClearingVisitorUsernameId(profile.visitor_id);
+    setVisitorUsernameClearError("");
+    const rpcName = "admin_clear_visitor_username";
+    try {
+      const { data, error } = await getSupabaseClient().rpc(rpcName, {
+        p_visitor_id: profile.visitor_id,
+      });
+      if (error) throw error;
+
+      const result = data?.[0];
+      if (
+        !result ||
+        typeof result.cleared !== "boolean" ||
+        (typeof result.previous_username !== "string" &&
+          result.previous_username !== null)
+      ) {
+        throw new Error("Visitor username clear RPC returned invalid data.");
+      }
+      if (!result.cleared || !result.previous_username) {
+        setVisitorUsernameClearTarget(null);
+        setMessage("اسم المستخدم تغيّر أو سبق مسحه. تم تحديث القائمة.");
+        setMessageIsError(false);
+        await loadVisitorProfiles(true);
+        return;
+      }
+
+      setVisitorProfiles((current) =>
+        current.map((entry) =>
+          entry.visitor_id === profile.visitor_id
+            ? {
+                ...entry,
+                username: null,
+                updated_at: new Date().toISOString(),
+              }
+            : entry,
+        ),
+      );
+      setVisitorUsernameClearTarget(null);
+      setMessage("تم مسح اليوزر وإتاحته للآخرين.");
+      setMessageIsError(false);
+      await loadVisitorProfiles(true);
+    } catch (error) {
+      const diagnostic = getDashboardErrorDiagnostic(error, {
+        name: rpcName,
+        data: null,
+      });
+      console.error(
+        "Could not clear visitor username",
+        diagnostic || "No error details were available.",
+      );
+      setVisitorUsernameClearError("تعذّر مسح اسم المستخدم.");
+    } finally {
+      visitorUsernameMutationRef.current = false;
+      setClearingVisitorUsernameId(null);
+    }
+  }, [
+    canViewVisitorProfiles,
+    loadVisitorProfiles,
+    visitorUsernameClearTarget,
+  ]);
 
   const readChatMessages = useCallback(
     async (roomId: string) => {
@@ -1572,23 +1776,11 @@ export default function DashboardClient() {
     [],
   );
 
-  const toggleReportSound = () => {
+  const toggleReportSound = async () => {
     const nextEnabled = !reportSoundEnabled;
     if (nextEnabled) {
       try {
-        if (typeof window.AudioContext === "undefined") {
-          throw new Error("Web Audio API is not supported.");
-        }
-        const context =
-          reportAudioContextRef.current ?? new window.AudioContext();
-        reportAudioContextRef.current = context;
-        if (context.state === "suspended") {
-          void context.resume().catch((error: unknown) => {
-            console.error("Could not enable the report alert audio", error);
-            setMessage("تعذّر تفعيل الصوت؛ تحقق من إعدادات المتصفح.");
-            setMessageIsError(true);
-          });
-        }
+        await playDashboardSound("preview");
       } catch (error) {
         console.error("Could not initialize the report alert audio", error);
         setMessage("تعذّر تفعيل التنبيه الصوتي على هذا المتصفح.");
@@ -1597,6 +1789,7 @@ export default function DashboardClient() {
       }
     }
 
+    if (!nextEnabled) pendingReportAlertRef.current = false;
     reportSoundEnabledRef.current = nextEnabled;
     setReportSoundEnabled(nextEnabled);
     try {
@@ -1612,6 +1805,42 @@ export default function DashboardClient() {
   };
 
   useEffect(() => {
+    if (!admin || !reportSoundEnabled) return;
+
+    const unlockFromUserGesture = () => {
+      let context: AudioContext;
+      try {
+        context = getDashboardAudioContext();
+      } catch (error) {
+        console.error("Could not initialize dashboard report audio", error);
+        return;
+      }
+
+      if (context.state === "running") {
+        playQueuedReportAlert(context);
+        return;
+      }
+      void unlockDashboardAudio(context)
+        .then(() => playQueuedReportAlert(context))
+        .catch((error: unknown) => {
+          console.info("Dashboard report audio is waiting for a user gesture", error);
+        });
+    };
+
+    document.addEventListener("pointerdown", unlockFromUserGesture, true);
+    document.addEventListener("keydown", unlockFromUserGesture, true);
+    return () => {
+      document.removeEventListener("pointerdown", unlockFromUserGesture, true);
+      document.removeEventListener("keydown", unlockFromUserGesture, true);
+    };
+  }, [
+    admin,
+    getDashboardAudioContext,
+    playQueuedReportAlert,
+    reportSoundEnabled,
+  ]);
+
+  useEffect(() => {
     if (!admin) return;
 
     const timer = window.setTimeout(() => {
@@ -1619,6 +1848,20 @@ export default function DashboardClient() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [admin, refreshRevision, refreshStats]);
+
+  useEffect(() => {
+    if (!admin || !canViewReports) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") void refreshStats();
+    };
+    const timer = window.setInterval(refreshIfVisible, 30_000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [admin, canViewReports, refreshStats]);
 
   useEffect(() => {
     if (!admin || activeTab !== "overview") return;
@@ -2098,6 +2341,92 @@ export default function DashboardClient() {
     refreshRevision,
   ]);
 
+  const updateOtpDigits = (digits: string[]) => {
+    const nextDigits = Array.from({ length: 6 }, (_, index) =>
+      (digits[index] ?? "").replace(/\D/g, "").slice(0, 1),
+    );
+    setOtpDigitValues(nextDigits);
+    setOtpCode(nextDigits.join(""));
+  };
+
+  const resetOtpCode = () => {
+    updateOtpDigits([]);
+  };
+
+  const triggerOtpShake = () => {
+    setOtpShake(false);
+    window.requestAnimationFrame(() => setOtpShake(true));
+  };
+
+  const handleOtpDigitChange = (index: number, value: string) => {
+    const enteredDigits = value.replace(/\D/g, "");
+    if (!enteredDigits) {
+      const nextDigits = [...otpDigitValues];
+      nextDigits[index] = "";
+      updateOtpDigits(nextDigits);
+      return;
+    }
+
+    const startIndex = index === 0 && enteredDigits.length > 1 ? 0 : index;
+    const acceptedDigits = enteredDigits.slice(0, 6 - startIndex);
+    const nextDigits = [...otpDigitValues];
+    for (const [offset, digit] of Array.from(acceptedDigits).entries()) {
+      nextDigits[startIndex + offset] = digit;
+    }
+    updateOtpDigits(nextDigits);
+    otpInputRefs.current[
+      Math.min(startIndex + acceptedDigits.length, 5)
+    ]?.focus();
+  };
+
+  const handleOtpPaste = (
+    event: ClipboardEvent<HTMLInputElement>,
+    index: number,
+  ) => {
+    const pastedDigits = event.clipboardData
+      .getData("text")
+      .replace(/\D/g, "")
+      .slice(0, 6);
+    if (!pastedDigits) return;
+
+    event.preventDefault();
+    const startIndex = pastedDigits.length === 1 ? index : 0;
+    const acceptedDigits = pastedDigits.slice(0, 6 - startIndex);
+    const nextDigits = [...otpDigitValues];
+    for (const [offset, digit] of Array.from(acceptedDigits).entries()) {
+      nextDigits[startIndex + offset] = digit;
+    }
+    updateOtpDigits(nextDigits);
+    otpInputRefs.current[
+      Math.min(startIndex + acceptedDigits.length, 5)
+    ]?.focus();
+  };
+
+  const handleOtpKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+    index: number,
+  ) => {
+    if (event.key === "Backspace") {
+      event.preventDefault();
+      const clearIndex = otpDigitValues[index] ? index : Math.max(index - 1, 0);
+      const nextDigits = [...otpDigitValues];
+      nextDigits[clearIndex] = "";
+      updateOtpDigits(nextDigits);
+      otpInputRefs.current[clearIndex]?.focus();
+    } else if (event.key === "Delete") {
+      event.preventDefault();
+      const nextDigits = [...otpDigitValues];
+      nextDigits[index] = "";
+      updateOtpDigits(nextDigits);
+    } else if (event.key === "ArrowLeft" && index > 0) {
+      event.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (event.key === "ArrowRight" && index < 5) {
+      event.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setLoginBusy(true);
@@ -2110,6 +2439,7 @@ export default function DashboardClient() {
         body: JSON.stringify({
           email: loginEmail.trim(),
           password: loginPassword,
+          lang: locale,
         }),
       });
       const data = (await response.json()) as {
@@ -2122,9 +2452,10 @@ export default function DashboardClient() {
           data.error || "تعذّر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.",
         );
       }
+      resetOtpCode();
       setTwoFactorChallengeId(data.challengeId);
-      setOtpCode("");
       setOtpResendSeconds(data.resendAvailableIn ?? 60);
+      setOtpSentPulse(true);
       setMessage("");
       setLoginPassword("");
       setMessageIsError(false);
@@ -2151,16 +2482,45 @@ export default function DashboardClient() {
     return () => window.clearInterval(timer);
   }, [otpResendSeconds]);
 
+  useEffect(() => {
+    if (twoFactorChallengeId) otpInputRefs.current[0]?.focus();
+  }, [twoFactorChallengeId]);
+
+  useEffect(() => {
+    if (!otpSentPulse) return;
+    const timeout = window.setTimeout(() => setOtpSentPulse(false), 760);
+    return () => window.clearTimeout(timeout);
+  }, [otpSentPulse]);
+
+  useEffect(() => {
+    if (!otpShake) return;
+    const timeout = window.setTimeout(() => setOtpShake(false), 420);
+    return () => window.clearTimeout(timeout);
+  }, [otpShake]);
+
   const handleOtpVerify = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!/^\d{6}$/.test(otpCode)) {
       setMessage("رمز التحقق يجب أن يتكون من 6 أرقام.");
       setMessageIsError(true);
+      triggerOtpShake();
       return;
     }
 
     setOtpBusy(true);
     setMessage("");
+    let welcomeAudioUnlock: Promise<boolean>;
+    try {
+      welcomeAudioUnlock = unlockDashboardAudio(getDashboardAudioContext())
+        .then(() => true)
+        .catch((error: unknown) => {
+          console.info("Welcome audio may require another user gesture", error);
+          return false;
+        });
+    } catch (error) {
+      console.info("Welcome audio may require another user gesture", error);
+      welcomeAudioUnlock = Promise.resolve(false);
+    }
     try {
       const response = await fetch("/api/dashboard/2fa/verify", {
         method: "POST",
@@ -2192,9 +2552,10 @@ export default function DashboardClient() {
       if (sessionError || !sessionData.user) {
         throw new Error("تعذّر فتح جلسة لوحة الإدارة.");
       }
-      await verifyAdmin(sessionData.user.id);
+      const authorized = await verifyAdmin(sessionData.user.id);
+      if (authorized) void showDashboardWelcomeToast(welcomeAudioUnlock);
       setTwoFactorChallengeId("");
-      setOtpCode("");
+      resetOtpCode();
     } catch (error) {
       console.error("Dashboard 2FA verification failed", error);
       setMessage(
@@ -2203,6 +2564,7 @@ export default function DashboardClient() {
           : "تعذّر التحقق من رمز الدخول.",
       );
       setMessageIsError(true);
+      triggerOtpShake();
     } finally {
       setOtpBusy(false);
     }
@@ -2216,7 +2578,10 @@ export default function DashboardClient() {
       const response = await fetch("/api/dashboard/2fa/resend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeId: twoFactorChallengeId }),
+        body: JSON.stringify({
+          challengeId: twoFactorChallengeId,
+          lang: locale,
+        }),
       });
       const data = (await response.json()) as {
         resendAvailableIn?: number;
@@ -2225,8 +2590,9 @@ export default function DashboardClient() {
       if (!response.ok) {
         throw new Error(data.error || "تعذّر إعادة إرسال رمز التحقق.");
       }
-      setOtpCode("");
+      resetOtpCode();
       setOtpResendSeconds(data.resendAvailableIn ?? 60);
+      setOtpSentPulse(true);
       setMessage("تم إرسال رمز تحقق جديد إلى بريدك.");
       setMessageIsError(false);
     } catch (error) {
@@ -2244,8 +2610,10 @@ export default function DashboardClient() {
 
   const handleOtpBack = () => {
     setTwoFactorChallengeId("");
-    setOtpCode("");
+    resetOtpCode();
     setOtpResendSeconds(0);
+    setOtpSentPulse(false);
+    setOtpShake(false);
     setMessage("");
   };
 
@@ -2264,8 +2632,10 @@ export default function DashboardClient() {
       setWanasTreeError(null);
       setLoginPassword("");
       setTwoFactorChallengeId("");
-      setOtpCode("");
+      resetOtpCode();
       setOtpResendSeconds(0);
+      setOtpSentPulse(false);
+      setOtpShake(false);
     } catch (error) {
       console.error("Dashboard sign-out failed", error);
       setMessage("تعذّر تسجيل الخروج. حاول مجددًا.");
@@ -3068,7 +3438,11 @@ export default function DashboardClient() {
 
   if (!admin) {
     return (
-      <main className={`${styles.page} ${styles.loginPage}`}>
+      <main
+        className={`${styles.page} ${styles.loginPage}`}
+        dir={getDirection(locale)}
+      >
+        <div className={styles.loginBackdrop} aria-hidden="true" />
         <div className={styles.loginShell}>
           <section
             className={styles.loginCard}
@@ -3114,7 +3488,13 @@ export default function DashboardClient() {
                 ) : (
                   <Check size={18} aria-hidden="true" />
                 )}
-                <span>{translateDashboard(message)}</span>
+                <span>
+                  {translateTwoFactorMessage(
+                    message,
+                    locale,
+                    translateDashboard,
+                  )}
+                </span>
               </p>
             )}
 
@@ -3126,26 +3506,66 @@ export default function DashboardClient() {
             )}
 
             {twoFactorChallengeId ? (
-              <form className={`${styles.form} ${styles.loginForm}`} onSubmit={handleOtpVerify}>
+              <form
+                key="otp-step"
+                className={`${styles.form} ${styles.loginForm} ${styles.loginStep}`}
+                onSubmit={handleOtpVerify}
+              >
                 <div className={styles.field}>
-                  <label htmlFor="admin-otp">{translateDashboard("رمز التحقق")}</label>
-                  <input
-                    autoComplete="one-time-code"
-                    className={`${styles.ltrInput} ${styles.otpInput}`}
-                    disabled={otpBusy}
-                    id="admin-otp"
-                    inputMode="numeric"
-                    maxLength={6}
-                    name="otp"
-                    onChange={(event) =>
-                      setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6))
-                    }
-                    pattern="[0-9]{6}"
-                    placeholder="••••••"
-                    required
-                    type="text"
-                    value={otpCode}
-                  />
+                  <label id="admin-otp-label" htmlFor="admin-otp-1">
+                    {translateDashboard("رمز التحقق")}
+                  </label>
+                  <div
+                    className={`${styles.otpCodePanel} ${
+                      otpSentPulse ? styles.otpPulse : ""
+                    }`}
+                  >
+                    <div
+                      className={`${styles.otpInputs} ${
+                        otpShake ? styles.otpShake : ""
+                      }`}
+                      role="group"
+                      aria-labelledby="admin-otp-label"
+                      dir="ltr"
+                    >
+                      {otpDigitValues.map((digit, index) => (
+                        <input
+                          key={index}
+                          ref={(element) => {
+                            otpInputRefs.current[index] = element;
+                          }}
+                          aria-label={translateDashboard(
+                            "الخانة {index} من 6",
+                          ).replace(
+                            "{index}",
+                            new Intl.NumberFormat(locale).format(index + 1),
+                          )}
+                          autoComplete={
+                            index === 0 ? "one-time-code" : "off"
+                          }
+                          className={`${styles.otpInput} ${
+                            digit ? styles.otpInputFilled : ""
+                          }`}
+                          disabled={otpBusy}
+                          id={`admin-otp-${index + 1}`}
+                          inputMode="numeric"
+                          maxLength={1}
+                          name={index === 0 ? "otp" : undefined}
+                          onChange={(event) =>
+                            handleOtpDigitChange(index, event.target.value)
+                          }
+                          onKeyDown={(event) =>
+                            handleOtpKeyDown(event, index)
+                          }
+                          onPaste={(event) => handleOtpPaste(event, index)}
+                          pattern="[0-9]"
+                          required
+                          type="text"
+                          value={digit}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 </div>
                 <button
                   className={`${styles.primaryButton} ${styles.loginSubmit}`}
@@ -3158,21 +3578,52 @@ export default function DashboardClient() {
                     <ShieldCheck size={17} aria-hidden="true" />
                   )}
                   {otpBusy ? translateDashboard("جارٍ التحقق…") : translateDashboard("تأكيد الدخول")}
-                  {!otpBusy && <ArrowRight size={16} aria-hidden="true" />}
+                  {!otpBusy && (
+                    <ArrowRight
+                      className={locale === "ar" ? styles.rtlArrow : undefined}
+                      size={16}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
                 <button
                   type="button"
                   className={styles.otpResendButton}
+                  aria-label={
+                    otpResendSeconds > 0
+                      ? translateDashboard(
+                          "إعادة الإرسال خلال {seconds} ثانية",
+                        ).replace(
+                          "{seconds}",
+                          new Intl.NumberFormat(locale).format(
+                            otpResendSeconds,
+                          ),
+                        )
+                      : undefined
+                  }
                   disabled={otpBusy || otpResendSeconds > 0}
                   onClick={handleOtpResend}
                 >
                   {otpResendSeconds > 0
-                    ? `${translateDashboard("إعادة الإرسال خلال")} ${otpResendSeconds} ${translateDashboard("ثانية")}`
+                    ? (
+                        <>
+                          <span>
+                            {translateDashboard("إعادة الإرسال خلال")}
+                          </span>
+                          <span className={styles.otpCountdown}>
+                            {new Intl.NumberFormat(locale).format(
+                              otpResendSeconds,
+                            )}
+                          </span>
+                          <span>{translateDashboard("ثانية")}</span>
+                        </>
+                      )
                     : translateDashboard("إعادة إرسال الرمز")}
                 </button>
                 <button
                   type="button"
                   className={styles.otpBackButton}
+                  dir={getDirection(locale)}
                   disabled={otpBusy}
                   onClick={handleOtpBack}
                 >
@@ -3181,7 +3632,11 @@ export default function DashboardClient() {
                 </button>
               </form>
             ) : (
-            <form className={`${styles.form} ${styles.loginForm}`} onSubmit={handleLogin}>
+            <form
+              key="password-step"
+              className={`${styles.form} ${styles.loginForm} ${styles.loginStep}`}
+              onSubmit={handleLogin}
+            >
               <div className={styles.field}>
                 <label htmlFor="admin-login-email">{translateDashboard("البريد الإلكتروني")}</label>
                 <input
@@ -3201,10 +3656,14 @@ export default function DashboardClient() {
               </div>
               <div className={styles.field}>
                 <label htmlFor="admin-login-password">{translateDashboard("كلمة المرور")}</label>
-                <div className={styles.passwordInput}>
+                <div
+                  className={styles.passwordInput}
+                  dir={getDirection(locale)}
+                >
                   <input
                     autoComplete="current-password"
                     className={styles.ltrInput}
+                    dir="ltr"
                     disabled={loginBusy}
                     id="admin-login-password"
                     name="password"
@@ -3219,6 +3678,7 @@ export default function DashboardClient() {
                         ? translateDashboard("إخفاء كلمة المرور")
                         : translateDashboard("إظهار كلمة المرور")
                     }
+                    aria-controls="admin-login-password"
                     aria-pressed={showLoginPassword}
                     className={styles.passwordToggle}
                     disabled={loginBusy}
@@ -3354,6 +3814,57 @@ export default function DashboardClient() {
 
   return (
     <main className={`${styles.page} ${styles.workspace}`}>
+      {welcomeToastVisible && (
+        <aside
+          className={`${styles.welcomeToast} ${
+            locale === "ar"
+              ? styles.welcomeToastArabic
+              : styles.welcomeToastLtr
+          } ${welcomeToastExiting ? styles.welcomeToastExiting : ""}`}
+          role="status"
+          aria-live="polite"
+          dir={locale === "ar" ? "rtl" : "ltr"}
+        >
+          <span className={styles.welcomeToastIcon}>
+            <BellRing size={19} aria-hidden="true" />
+          </span>
+          <strong className={styles.welcomeToastMessage}>
+            {translateDashboard("تم تسجيل الدخول إلى لوحة إدارة وَنَس بنجاح")}
+          </strong>
+          {welcomeSoundBlocked && (
+            <button
+              className={styles.welcomeToastSoundButton}
+              type="button"
+              aria-label={translateDashboard("تشغيل صوت الترحيب")}
+              title={translateDashboard("تشغيل صوت الترحيب")}
+              onClick={() => void playWelcomeToastSound()}
+            >
+              <Volume2 size={16} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            className={styles.welcomeToastClose}
+            type="button"
+            aria-label={translateDashboard("إغلاق إشعار تسجيل الدخول")}
+            onClick={() => {
+              setWelcomeToastVisible(false);
+              setWelcomeToastExiting(false);
+            }}
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
+          <span
+            className={`${styles.welcomeToastProgress} ${
+              locale === "ar"
+                ? styles.welcomeToastProgressRtl
+                : styles.welcomeToastProgressLtr
+            }`}
+            aria-hidden="true"
+          >
+            <span />
+          </span>
+        </aside>
+      )}
       <aside className={styles.sidebar}>
         <div className={styles.brand}>
           <span className={styles.brandMark}>
@@ -3389,7 +3900,7 @@ export default function DashboardClient() {
             {translateDashboard("الحساب الحالي")}<strong title={admin.email}>{admin.email}</strong>
           </span>
           <button
-            className={styles.quietButton}
+            className={`${styles.quietButton} ${styles.signOutButton}`}
             type="button"
             onClick={() => void handleSignOut()}
             disabled={signingOut}
@@ -3414,7 +3925,7 @@ export default function DashboardClient() {
               {admin.role === "super_admin" ? translateDashboard("مشرف عام") : translateDashboard("مشرف")}
             </span>
             <button
-              className={styles.quietButton}
+              className={`${styles.quietButton} ${styles.signOutButton}`}
               type="button"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
@@ -3495,7 +4006,7 @@ export default function DashboardClient() {
               <button
                 className={styles.secondaryButton}
                 type="button"
-                onClick={toggleReportSound}
+                onClick={() => void toggleReportSound()}
                 aria-label={
                   reportSoundEnabled
                     ? translateDashboard("كتم تنبيه البلاغات")
@@ -4407,6 +4918,26 @@ export default function DashboardClient() {
                       </div>
                       <div className={styles.visitorCardActions}>
                         <span
+                          className={`${styles.visitorStarStatus} ${
+                            profile.is_starred
+                              ? styles.visitorStarStatusAwarded
+                              : styles.visitorStarStatusUnawarded
+                          }`}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <Star
+                            size={13}
+                            fill={profile.is_starred ? "currentColor" : "none"}
+                            aria-hidden="true"
+                          />
+                          {translateDashboard(
+                            profile.is_starred
+                              ? "النجمة الذهبية ممنوحة"
+                              : "النجمة الذهبية غير ممنوحة",
+                          )}
+                        </span>
+                        <span
                           className={`${styles.statusBadge} ${
                             profile.show_name
                               ? styles.statusActive
@@ -4430,7 +4961,10 @@ export default function DashboardClient() {
                               ? "سحب النجمة الذهبية من المستخدم"
                               : "منح نجمة ذهبية للمستخدم",
                           )}
-                          disabled={savingVisitorStarId !== null}
+                          disabled={
+                            savingVisitorStarId !== null ||
+                            clearingVisitorUsernameId !== null
+                          }
                           onClick={() => void setVisitorStar(profile)}
                         >
                           {savingVisitorStarId === profile.visitor_id ? (
@@ -4451,6 +4985,24 @@ export default function DashboardClient() {
                               ? "إلغاء النجمة الذهبية"
                               : "منح نجمة ذهبية",
                           )}
+                        </button>
+                        <button
+                          className={styles.visitorClearUsernameButton}
+                          type="button"
+                          aria-label={translateDashboard("مسح اليوزر")}
+                          title={translateDashboard("مسح اليوزر")}
+                          disabled={
+                            !profile.username ||
+                            savingVisitorStarId !== null ||
+                            clearingVisitorUsernameId !== null
+                          }
+                          onClick={() => {
+                            setVisitorUsernameClearError("");
+                            setVisitorUsernameClearTarget(profile);
+                          }}
+                        >
+                          <UserRound size={14} aria-hidden="true" />
+                          {translateDashboard("مسح اليوزر")}
                         </button>
                       </div>
                     </header>
@@ -5452,6 +6004,81 @@ export default function DashboardClient() {
               </div>
             )}
           </section>
+        )}
+
+        {visitorUsernameClearTarget && (
+          <div
+            className={styles.dialogBackdrop}
+            onMouseDown={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                clearingVisitorUsernameId === null
+              ) {
+                setVisitorUsernameClearTarget(null);
+              }
+            }}
+          >
+            <section
+              className={styles.banDialog}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="visitor-username-clear-title"
+              aria-describedby="visitor-username-clear-description"
+            >
+              <header className={styles.dialogHeader}>
+                <div>
+                  <h2 id="visitor-username-clear-title">
+                    {translateDashboard("مسح اسم المستخدم؟")}
+                  </h2>
+                  <bdi dir="ltr">
+                    @{visitorUsernameClearTarget.username}
+                  </bdi>
+                </div>
+              </header>
+              <p
+                id="visitor-username-clear-description"
+                className={styles.banTargetDescription}
+              >
+                {translateDashboard(
+                  "سيصبح اسم المستخدم متاحًا فورًا للآخرين. لن يُحظر الحساب أو تُنهى محادثته، وسيُطلب من المستخدم تعيين يوزر جديد.",
+                )}
+              </p>
+              {visitorUsernameClearError && (
+                <p className={styles.visitorUsernameClearError} role="alert">
+                  {translateDashboard(visitorUsernameClearError)}
+                </p>
+              )}
+              <div className={styles.dialogActions}>
+                <button
+                  className={styles.secondaryButton}
+                  type="button"
+                  autoFocus
+                  disabled={clearingVisitorUsernameId !== null}
+                  onClick={() => setVisitorUsernameClearTarget(null)}
+                >
+                  {translateDashboard("إلغاء")}
+                </button>
+                <button
+                  className={styles.dangerButton}
+                  type="button"
+                  disabled={clearingVisitorUsernameId !== null}
+                  onClick={() => void clearVisitorUsername()}
+                >
+                  {clearingVisitorUsernameId ===
+                  visitorUsernameClearTarget.visitor_id ? (
+                    <LoaderCircle
+                      className={styles.spinner}
+                      size={15}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <UserRound size={15} aria-hidden="true" />
+                  )}
+                  {translateDashboard("مسح اليوزر")}
+                </button>
+              </div>
+            </section>
+          </div>
         )}
 
         {reviewRoom && (

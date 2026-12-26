@@ -34,6 +34,41 @@ const translations: Record<string, readonly [string, string]> = {
   "لا توجد ملفات زوار مطابقة.": ["No matching visitor profiles.", "Aucun profil de visiteur correspondant."],
   "لم يحدد اسمًا ظاهرًا": ["No display name set", "Aucun nom affiché défini"],
   "بدون يوزر": ["No username", "Sans nom d’utilisateur"],
+  "النجمة الذهبية ممنوحة": ["Gold star awarded", "Étoile d’or attribuée"],
+  "النجمة الذهبية غير ممنوحة": ["Gold star not awarded", "Étoile d’or non attribuée"],
+  "منح نجمة ذهبية": ["Award gold star", "Attribuer une étoile d’or"],
+  "منح نجمة ذهبية للمستخدم": ["Award gold star to user", "Attribuer une étoile d’or à l’utilisateur"],
+  "سحب النجمة الذهبية": ["Revoke gold star", "Retirer l’étoile d’or"],
+  "سحب النجمة الذهبية من المستخدم": ["Revoke gold star from user", "Retirer l’étoile d’or à l’utilisateur"],
+  "إلغاء النجمة الذهبية": ["Revoke gold star", "Retirer l’étoile d’or"],
+  "تم منح النجمة الذهبية للمستخدم.": ["Gold star awarded to the user.", "Étoile d’or attribuée à l’utilisateur."],
+  "تم سحب النجمة الذهبية من المستخدم.": ["Gold star revoked from the user.", "Étoile d’or retirée à l’utilisateur."],
+  "تعذّر تغيير النجمة الذهبية للمستخدم.": ["Could not update the user's gold-star status.", "Impossible de modifier le statut d’étoile d’or de l’utilisateur."],
+  "ملف الزائر غير موجود أو تغيّر قبل حفظ النجمة.": ["The visitor profile is missing or changed before the star could be saved.", "Le profil visiteur est introuvable ou a changé avant l’enregistrement de l’étoile."],
+  "مسح اسم المستخدم": ["Clear username", "Effacer le nom d’utilisateur"],
+  "ملف زائر": ["Visitor profile", "Profil visiteur"],
+  "مسح اليوزر": ["Clear username", "Effacer le nom d’utilisateur"],
+  "مسح اسم المستخدم؟": ["Clear username?", "Effacer le nom d’utilisateur ?"],
+  "سيصبح اسم المستخدم متاحًا فورًا للآخرين. لن يُحظر الحساب أو تُنهى محادثته، وسيُطلب من المستخدم تعيين يوزر جديد.": [
+    "The username will be released for others immediately. This will not ban the account or end its chat; the user will be asked to choose a new username.",
+    "Le nom d’utilisateur sera immédiatement libéré. Cette action ne bloquera pas le compte et ne terminera pas sa conversation ; l’utilisateur devra choisir un nouveau nom.",
+  ],
+  "تم مسح اليوزر وإتاحته للآخرين.": [
+    "The username was cleared and released.",
+    "Le nom d’utilisateur a été effacé et libéré.",
+  ],
+  "اسم المستخدم تغيّر أو سبق مسحه. تم تحديث القائمة.": [
+    "The username changed or was already cleared. The list has been refreshed.",
+    "Le nom d’utilisateur a changé ou a déjà été effacé. La liste a été actualisée.",
+  ],
+  "تعذّر مسح اسم المستخدم.": [
+    "Could not clear the username.",
+    "Impossible d’effacer le nom d’utilisateur.",
+  ],
+  "تعذّرت مزامنة حالة ملفات الزوار.": [
+    "Could not synchronize visitor profile status.",
+    "Impossible de synchroniser l’état des profils visiteurs.",
+  ],
   "الاسم ظاهر": ["Name visible", "Nom visible"],
   "الاسم مخفي": ["Name hidden", "Nom masqué"],
   "النوع": ["Gender", "Genre"],
@@ -117,6 +152,12 @@ const translations: Record<string, readonly [string, string]> = {
   "سجل النشاط": ["Activity log", "Journal d’activité"],
   "تعذّر تشغيل الصوت؛ تحقق من إعدادات الصوت في المتصفح.": ["Could not play audio. Check your browser’s sound settings.", "Impossible de lire le son. Vérifiez les paramètres audio de votre navigateur."],
   "تعذّر تشغيل التنبيه الصوتي.": ["Could not play the audio alert.", "Impossible de lire l’alerte sonore."],
+  "تم تسجيل الدخول إلى لوحة إدارة وَنَس بنجاح": [
+    "Signed in to WANAS Admin Dashboard",
+    "Connexion au tableau de bord WANAS réussie",
+  ],
+  "تشغيل صوت الترحيب": ["Play welcome sound", "Lire le son de bienvenue"],
+  "إغلاق إشعار تسجيل الدخول": ["Dismiss sign-in notification", "Fermer la notification de connexion"],
   "غير مصرح لك بالوصول": ["You are not authorized to access this page.", "Vous n’êtes pas autorisé à accéder à cette page."],
   "تعذّر تحميل البلاغات.": ["Could not load reports.", "Impossible de charger les signalements."],
   "تعذّر تحميل المحادثات.": ["Could not load conversations.", "Impossible de charger les conversations."],
@@ -204,6 +245,140 @@ const translations: Record<string, readonly [string, string]> = {
   "إخفاء كلمة المرور": ["Hide password", "Masquer le mot de passe"],
   "إظهار كلمة المرور": ["Show password", "Afficher le mot de passe"],
   "جارٍ التحقق…": ["Verifying…", "Vérification…"],
+  "تحقق بخطوتين": ["Two-step verification", "Vérification en deux étapes"],
+  "أدخل رمز التحقق المكوّن من 6 أرقام الذي أرسلناه إلى بريدك الإلكتروني.": [
+    "Enter the 6-digit verification code we sent to your email.",
+    "Saisissez le code de vérification à 6 chiffres envoyé par e-mail.",
+  ],
+  "رمز التحقق": ["Verification code", "Code de vérification"],
+  "رمز من 6 أرقام": ["6-digit code", "Code à 6 chiffres"],
+  "الخانة {index} من 6": ["Digit {index} of 6", "Chiffre {index} sur 6"],
+  "تأكيد الدخول": ["Verify and sign in", "Vérifier et se connecter"],
+  "إعادة الإرسال خلال {seconds} ثانية": [
+    "Resend in {seconds} seconds",
+    "Nouvel envoi dans {seconds} secondes",
+  ],
+  "إعادة الإرسال خلال": ["Resend in", "Nouvel envoi dans"],
+  "ثانية": ["seconds", "secondes"],
+  "إعادة إرسال الرمز": ["Resend code", "Renvoyer le code"],
+  "رجوع لتغيير البريد": ["Back to change email", "Retour pour changer l’e-mail"],
+  "تم إرسال رمز تحقق جديد إلى بريدك.": [
+    "A new verification code was sent to your email.",
+    "Un nouveau code de vérification a été envoyé par e-mail.",
+  ],
+  "نوع البيانات غير صالح.": ["Invalid content type.", "Type de contenu invalide."],
+  "حجم البيانات أكبر من المسموح.": [
+    "The request is too large.",
+    "La requête est trop volumineuse.",
+  ],
+  "بيانات تسجيل الدخول غير صالحة.": [
+    "Invalid sign-in details.",
+    "Informations de connexion invalides.",
+  ],
+  "خدمة التحقق غير مهيأة حاليًا.": [
+    "The verification service is not configured.",
+    "Le service de vérification n’est pas configuré.",
+  ],
+  "تعذّر التحقق من حساب المشرف.": [
+    "Could not verify the administrator account.",
+    "Impossible de vérifier le compte administrateur.",
+  ],
+  "هذا الحساب ليس مشرفًا مفعّلًا.": [
+    "This account is not an active administrator.",
+    "Ce compte n’est pas un compte administrateur actif.",
+  ],
+  "تعذّر إنشاء طلب التحقق بخطوتين.": [
+    "Could not create the two-step verification request.",
+    "Impossible de créer la demande de vérification en deux étapes.",
+  ],
+  "خدمة البريد غير مهيأة حاليًا.": [
+    "The email service is not configured.",
+    "Le service de messagerie n’est pas configuré.",
+  ],
+  "بيانات طلب إعادة الإرسال غير صالحة.": [
+    "Invalid code resend request.",
+    "Demande de renvoi du code invalide.",
+  ],
+  "طلب التحقق غير صالح.": [
+    "Invalid verification request.",
+    "Demande de vérification invalide.",
+  ],
+  "تعذّر إعادة إرسال رمز التحقق.": [
+    "Could not resend the verification code.",
+    "Impossible de renvoyer le code de vérification.",
+  ],
+  "انتهت جلسة التحقق. ارجع وعدّل بيانات الدخول.": [
+    "The verification session expired. Go back and check your sign-in details.",
+    "La session de vérification a expiré. Revenez en arrière et vérifiez vos identifiants.",
+  ],
+  "انتظر قبل طلب رمز جديد.": [
+    "Please wait before requesting a new code.",
+    "Veuillez patienter avant de demander un nouveau code.",
+  ],
+  "تعذّر إنشاء رمز جديد.": [
+    "Could not create a new code.",
+    "Impossible de créer un nouveau code.",
+  ],
+  "تعذّر إعادة إرسال رمز التحقق حاليًا.": [
+    "Could not resend the verification code right now.",
+    "Impossible de renvoyer le code de vérification pour le moment.",
+  ],
+  "بيانات التحقق غير صالحة.": [
+    "Invalid verification details.",
+    "Informations de vérification invalides.",
+  ],
+  "رمز التحقق يجب أن يتكون من 6 أرقام.": [
+    "The verification code must contain 6 digits.",
+    "Le code de vérification doit contenir 6 chiffres.",
+  ],
+  "تعذّر التحقق من رمز الدخول.": [
+    "Could not verify the sign-in code.",
+    "Impossible de vérifier le code de connexion.",
+  ],
+  "رمز التحقق غير صالح أو تم استخدامه بالفعل.": [
+    "The verification code is invalid or has already been used.",
+    "Le code de vérification est invalide ou a déjà été utilisé.",
+  ],
+  "انتهت صلاحية رمز التحقق. اطلب رمزًا جديدًا.": [
+    "The verification code expired. Request a new code.",
+    "Le code de vérification a expiré. Demandez un nouveau code.",
+  ],
+  "تجاوزت عدد المحاولات المسموح. اطلب رمزًا جديدًا.": [
+    "Too many attempts. Request a new code.",
+    "Trop de tentatives. Demandez un nouveau code.",
+  ],
+  "رمز التحقق غير صحيح. تبقى {attempts} محاولات.": [
+    "Incorrect code. {attempts} attempts remaining.",
+    "Code incorrect. Il vous reste {attempts} tentatives.",
+  ],
+  "انتهت جلسة التحقق. سجّل الدخول مجددًا.": [
+    "The verification session expired. Sign in again.",
+    "La session de vérification a expiré. Reconnectez-vous.",
+  ],
+  "الحساب غير مصرح له بالدخول إلى لوحة الإدارة.": [
+    "This account is not authorized to access the dashboard.",
+    "Ce compte n’est pas autorisé à accéder au tableau de bord.",
+  ],
+  "تعذّر التحقق من رمز الدخول حاليًا.": [
+    "Could not verify the sign-in code right now.",
+    "Impossible de vérifier le code de connexion pour le moment.",
+  ],
+  "تعذّر فتح جلسة لوحة الإدارة.": [
+    "Could not start the dashboard session.",
+    "Impossible d’ouvrir la session du tableau de bord.",
+  ],
+  "تعذّر إرسال رمز التحقق حاليًا.": [
+    "Could not send the verification code right now.",
+    "Impossible d’envoyer le code de vérification pour le moment.",
+  ],
+  "رمز التحقق غير صحيح.": [
+    "The verification code is incorrect.",
+    "Le code de vérification est incorrect.",
+  ],
+  "تعذّر الاتصال بالخادم. تحقق من الشبكة وحاول مجددًا.": [
+    "Could not reach the server. Check your connection and try again.",
+    "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
+  ],
   "دخول آمن": ["Secure sign in", "Connexion sécurisée"],
   "العودة إلى الصفحة الرئيسية": ["Back to home", "Retour à l’accueil"],
   "أمان لوحة وَنَس": ["WANAS dashboard security", "Sécurité du tableau de bord WANAS"],

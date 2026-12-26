@@ -6,6 +6,10 @@ import {
   generateOtp,
   hashOtp,
 } from "@/lib/admin-two-factor";
+import {
+  getOtpEmailContent,
+  resolveOtpLocale,
+} from "@/lib/admin-two-factor-email";
 
 const MAX_REQUEST_BYTES = 4096;
 
@@ -172,6 +176,7 @@ export async function POST(request: Request) {
     return errorResponse("بيانات تسجيل الدخول غير صالحة.");
   }
 
+  const locale = resolveOtpLocale(body.lang);
   const email = body.email.trim().toLowerCase();
   const password = body.password;
   if (
@@ -392,26 +397,11 @@ export async function POST(request: Request) {
         auth: { user: smtpUser, pass: smtpPass },
       });
       operation = "sendMail";
+      const emailContent = getOtpEmailContent(otp, locale, "request");
       await transporter.sendMail({
         from: `"WANAS Support" <${smtpUser}>`,
         to: email,
-        subject: "رمز التحقق من تسجيل دخول لوحة إدارة WANAS",
-        text: `رمز التحقق الخاص بك هو ${otp}. صالح لمدة 5 دقائق ولا تشاركه مع أحد.`,
-        html: `
-          <div style="margin:0;padding:32px 16px;background:#eef3f0;font-family:Tahoma,Arial,sans-serif" dir="rtl">
-            <div style="max-width:520px;margin:auto;border-radius:20px;overflow:hidden;background:#fff;border:1px solid #dde7e1">
-              <div style="padding:26px 28px;background:#173d35;color:#f5f0e6">
-                <div style="color:#e2c58d;font-size:13px;font-weight:700">وَنَس | WANAS</div>
-                <h1 style="margin:10px 0 0;font-size:22px">رمز التحقق للدخول إلى لوحة الإدارة</h1>
-              </div>
-              <div style="padding:28px;text-align:center">
-                <p style="margin:0 0 18px;color:#59665e;font-size:15px;line-height:1.8">استخدم رمز التحقق التالي لإكمال تسجيل دخول المشرف.</p>
-                <div style="direction:ltr;letter-spacing:10px;font-size:32px;font-weight:700;color:#173d35;background:#f5f0e6;border:1px solid #e2c58d;border-radius:14px;padding:18px 10px">${otp}</div>
-                <p style="margin:18px 0 0;color:#748078;font-size:13px">صالح لمدة 5 دقائق ولا تشاركه مع أحد.</p>
-              </div>
-            </div>
-          </div>
-        `,
+        ...emailContent,
       });
     } catch (error) {
       const smtpFailure = getSmtpFailureDetails(

@@ -31,10 +31,13 @@ import {
   ONBOARDING_AGE_RANGES,
   ONBOARDING_USERNAME_PATTERN,
   clearOnboardingDraft,
+  getOnboardingUsernameError,
+  getOrCreateVisitorId,
   readOnboardingDraft,
   saveOnboardingDraft,
   type OnboardingDraft,
   type OnboardingProfile,
+  type OnboardingUsernameError,
 } from "@/lib/onboarding";
 import {
   getBrowserMatchCountry,
@@ -57,6 +60,11 @@ type OnboardingProps = {
 };
 
 type OAuthProvider = "google" | "github";
+type UsernameAvailability = {
+  username: string;
+  status: "checking" | "available" | "taken" | "error";
+  suggestions: string[];
+};
 
 const subscribeToHydration = () => () => {};
 const getClientSnapshot = () => true;
@@ -88,6 +96,20 @@ function getOAuthSignInErrorMessage(
   }
 
   return t("تعذّر بدء تسجيل الدخول. تحقّق من الاتصال ثم أعد المحاولة.");
+}
+
+function isUsernameAvailabilityResponse(
+  value: unknown,
+): value is { available: boolean; suggestions: string[] } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "available" in value &&
+    typeof value.available === "boolean" &&
+    "suggestions" in value &&
+    Array.isArray(value.suggestions) &&
+    value.suggestions.every((suggestion) => typeof suggestion === "string")
+  );
 }
 
 export default function Onboarding({
@@ -143,6 +165,10 @@ function OnboardingFlow({
   const [nameDetails, setNameDetails] = useState(draft?.nameDetails ?? false);
   const [displayName, setDisplayName] = useState(draft?.displayName ?? "");
   const [username, setUsername] = useState(draft?.username ?? "");
+  const [usernameTouched, setUsernameTouched] = useState(false);
+  const [usernameAvailability, setUsernameAvailability] =
+    useState<UsernameAvailability | null>(null);
+  const [usernameCheckRevision, setUsernameCheckRevision] = useState(0);
   const [termsAccepted, setTermsAccepted] = useState(
     draft?.termsAccepted ?? false,
   );
@@ -183,7 +209,27 @@ function OnboardingFlow({
   const transitionInProgress = useRef(false);
   const enteringRef = useRef(false);
 
-  const normalizedUsername = username.trim().replace(/^@+/, "").toLowerCase();
+  const normalizedUsername = username.toLowerCase();
+  const usernameFieldError: OnboardingUsernameError | null =
+    username && !/^[a-z0-9_]*$/.test(username)
+      ? getOnboardingUsernameError(username)
+      : usernameTouched
+        ? getOnboardingUsernameError(username)
+        : null;
+  const currentUsernameAvailability =
+    usernameAvailability?.username === normalizedUsername
+      ? usernameAvailability
+      : step === 3 &&
+          nameDetails &&
+          showName &&
+          normalizedUsername &&
+          !getOnboardingUsernameError(normalizedUsername)
+        ? {
+            username: normalizedUsername,
+            status: "checking" as const,
+            suggestions: [],
+          }
+        : null;
   const numberFormatter = new Intl.NumberFormat(locale);
 
   useEffect(
@@ -211,6 +257,65 @@ function OnboardingFlow({
     return () => window.removeEventListener("pageshow", handlePageShow);
   }, []);
 
+  useEffect(() => {
+    if (step !== 3 || !nameDetails || !showName || !normalizedUsername) {
+      return;
+    }
+
+    if (getOnboardingUsernameError(normalizedUsername)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({
+          username: normalizedUsername,
+          visitorId: getOrCreateVisitorId(),
+        });
+        const response = await fetch(`/api/onboarding?${query.toString()}`, {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(
+            `Username availability check failed (${response.status}).`,
+          );
+        }
+
+        const result: unknown = await response.json();
+        if (!isUsernameAvailabilityResponse(result)) {
+          throw new Error("Username availability response was invalid.");
+        }
+        setUsernameAvailability({
+          username: normalizedUsername,
+          status: result.available ? "available" : "taken",
+          suggestions: result.suggestions,
+        });
+      } catch (error: unknown) {
+        if (controller.signal.aborted) return;
+        console.error("Could not check username availability", error);
+        setUsernameAvailability({
+          username: normalizedUsername,
+          status: "error",
+          suggestions: [],
+        });
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [
+    nameDetails,
+    normalizedUsername,
+    showName,
+    step,
+    usernameCheckRevision,
+  ]);
+
   const transitionPanel = useCallback((afterTransition: () => void) => {
     if (transitionInProgress.current) return;
 
@@ -233,7 +338,7 @@ function OnboardingFlow({
     [transitionPanel],
   );
 
-  const complete = useCallback(async () => {
+  const complete = async () => {
     if (enteringRef.current) return;
 
     if (!gender || age === null || showName === null || !termsAccepted) {
@@ -245,12 +350,28 @@ function OnboardingFlow({
 
     if (
       showName &&
-      (displayName.trim().length < 2 ||
-        displayName.trim().length > 40 ||
-        !ONBOARDING_USERNAME_PATTERN.test(normalizedUsername))
+      (displayName.trim().length < 2 || displayName.trim().length > 40)
     ) {
       setValidationMessage(t("أكمل الاسم الظاهر واليوزر بصيغة صحيحة."));
       return;
+    }
+    if (showName) {
+      const usernameError = getOnboardingUsernameError(normalizedUsername);
+      if (usernameError) {
+        setUsernameTouched(true);
+        setValidationMessage(t(usernameError));
+        usernameRef.current?.focus();
+        return;
+      }
+      if (
+        usernameAvailability?.username === normalizedUsername &&
+        usernameAvailability.status === "taken"
+      ) {
+        setUsernameCheckRevision((revision) => revision + 1);
+        setValidationMessage(t("اسم المستخدم مستخدم بالفعل."));
+        usernameRef.current?.focus();
+        return;
+      }
     }
 
     const profile: OnboardingProfile = {
@@ -271,9 +392,12 @@ function OnboardingFlow({
     if (registrationResult === "username-taken") {
       enteringRef.current = false;
       setIsSubmitting(false);
-      setValidationMessage(
-        t("اليوزر ده مستخدم بالفعل، جرّب اسمًا تانيًا."),
-      );
+      setUsernameAvailability({
+        username: normalizedUsername,
+        status: "checking",
+        suggestions: [],
+      });
+      setUsernameCheckRevision((revision) => revision + 1);
       usernameRef.current?.focus();
       return;
     }
@@ -297,17 +421,7 @@ function OnboardingFlow({
       entryTimer.current = null;
       onComplete(profile, registrationResult === "saved");
     }, 1450);
-  }, [
-    age,
-    displayName,
-    gender,
-    normalizedUsername,
-    onComplete,
-    onRegisterProfile,
-    showName,
-    t,
-    termsAccepted,
-  ]);
+  };
 
   useEffect(() => {
     if (!persistDraft || showWelcome || showOAuthChoice) return;
@@ -398,18 +512,38 @@ function OnboardingFlow({
         showName &&
         !nameDetails
       ) {
+        setUsernameAvailability(null);
         transitionPanel(() => setNameDetails(true));
         return;
       }
 
       if (
         showName &&
-        (displayName.trim().length < 2 ||
-          displayName.trim().length > 40 ||
-          !ONBOARDING_USERNAME_PATTERN.test(normalizedUsername))
+        (displayName.trim().length < 2 || displayName.trim().length > 40)
       ) {
         setValidationMessage(t("أكمل الاسم الظاهر واليوزر بصيغة صحيحة."));
         return;
+      }
+      if (showName) {
+        const usernameError = getOnboardingUsernameError(normalizedUsername);
+        if (usernameError) {
+          setUsernameTouched(true);
+          setValidationMessage(t(usernameError));
+          usernameRef.current?.focus();
+          return;
+        }
+        if (currentUsernameAvailability?.status === "taken") {
+          setValidationMessage(t("اسم المستخدم مستخدم بالفعل."));
+          usernameRef.current?.focus();
+          return;
+        }
+        if (
+          currentUsernameAvailability?.status !== "available" &&
+          currentUsernameAvailability?.status !== "error"
+        ) {
+          setValidationMessage(t("جارٍ التحقق من توفر اسم المستخدم."));
+          return;
+        }
       }
     }
 
@@ -1041,6 +1175,7 @@ function OnboardingFlow({
                           disabled={isTransitioning}
                           onChange={() => {
                             setShowName(true);
+                            setUsernameAvailability(null);
                             setValidationMessage("");
                             transitionPanel(() => setNameDetails(true));
                           }}
@@ -1071,6 +1206,7 @@ function OnboardingFlow({
                           disabled={isTransitioning}
                           onChange={() => {
                             setShowName(false);
+                            setUsernameAvailability(null);
                             setValidationMessage("");
                             setCinematicIndex(0);
                             transitionTo(4);
@@ -1125,22 +1261,76 @@ function OnboardingFlow({
                           dir="ltr"
                           type="text"
                           minLength={3}
-                          maxLength={24}
+                          maxLength={20}
                           pattern={ONBOARDING_USERNAME_PATTERN.source}
                           value={username}
                           ref={usernameRef}
-                          onChange={(event) =>
-                            setUsername(event.target.value.toLowerCase())
-                          }
-                          aria-describedby="username-note"
+                          onChange={(event) => {
+                            setUsername(event.target.value.toLowerCase());
+                            setUsernameAvailability(null);
+                            setValidationMessage("");
+                          }}
+                          onBlur={() => setUsernameTouched(true)}
+                          aria-invalid={Boolean(usernameFieldError)}
+                          aria-describedby="username-note username-status"
                           required
                         />
                       </span>
                       <span className={styles.fieldHint} id="username-note">
                         {t(
-                          "3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية فقط، من دون نقاط أو مسافات.",
+                          "3 إلى 20 حرفًا: حروف إنجليزية صغيرة وأرقام وشرطة سفلية واحدة أو اثنتان بين الحروف، مع حرف إنجليزي واحد على الأقل.",
                         )}
                       </span>
+                      <span
+                        className={`${styles.usernameStatus} ${
+                          usernameFieldError
+                            ? styles.usernameStatusError
+                            : currentUsernameAvailability?.status === "available"
+                              ? styles.usernameStatusAvailable
+                              : currentUsernameAvailability?.status === "taken"
+                                ? styles.usernameStatusError
+                                : ""
+                        }`}
+                        id="username-status"
+                        aria-live="polite"
+                      >
+                        {usernameFieldError
+                          ? t(usernameFieldError)
+                          : currentUsernameAvailability?.status === "checking"
+                            ? t("جارٍ التحقق من توفر اسم المستخدم.")
+                            : currentUsernameAvailability?.status === "available"
+                              ? t("اسم المستخدم متاح.")
+                              : currentUsernameAvailability?.status === "taken"
+                                ? t("اسم المستخدم مستخدم بالفعل.")
+                                : currentUsernameAvailability?.status === "error"
+                                  ? t("تعذّر التحقق من التوفر الآن؛ سيُعاد التحقق عند الحفظ.")
+                                  : ""}
+                      </span>
+                      {currentUsernameAvailability?.status === "taken" &&
+                        currentUsernameAvailability.suggestions.length > 0 && (
+                          <div className={styles.usernameSuggestions}>
+                            <span>{t("جرّب أحد هذه الاقتراحات:")}</span>
+                            <div className={styles.usernameSuggestionList}>
+                              {currentUsernameAvailability.suggestions.map(
+                                (suggestion) => (
+                                  <button
+                                    className={styles.usernameSuggestion}
+                                    key={suggestion}
+                                    type="button"
+                                    onClick={() => {
+                                      setUsername(suggestion);
+                                      setUsernameAvailability(null);
+                                      setUsernameTouched(true);
+                                      setValidationMessage("");
+                                    }}
+                                  >
+                                    @{suggestion}
+                                  </button>
+                                ),
+                              )}
+                            </div>
+                          </div>
+                        )}
                     </label>
                     <p className={styles.privacyNote}>
                       <LockKeyhole size={15} aria-hidden="true" />
@@ -1331,7 +1521,7 @@ function OnboardingFlow({
                     disabled={isEntering || isSubmitting}
                   >
                     {isSubmitting
-                      ? t("جارٍ التأكد من توفر اليوزر...")
+                      ? t("جارٍ حفظ بياناتك...")
                       : t("ابدأ الآن")}
                     <ArrowLeft
                       size={17}

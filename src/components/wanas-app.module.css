@@ -147,7 +147,7 @@
 }
 
 .brandName > span {
-  color: rgb(245 240 230 / 64%);
+  color: rgb(245 240 230 / 80%);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.19em;
@@ -292,6 +292,92 @@
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.usernameRevokedBanner {
+  display: flex;
+  width: min(1120px, calc(100% - 32px));
+  align-items: flex-start;
+  gap: 11px;
+  flex-wrap: wrap;
+  margin: 14px auto 0;
+  padding: 13px 15px;
+  border: 1px solid rgb(169 135 78 / 45%);
+  border-radius: 14px;
+  background: #fff8e9;
+  box-shadow: 0 8px 22px rgb(23 61 53 / 8%);
+  color: #705426;
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.usernameRevokedBanner > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #a9874e;
+}
+
+.usernameRevokedBanner > div {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 240px;
+  gap: 3px;
+}
+
+.usernameRevokedBanner p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.usernameRevokedAction {
+  min-height: 36px;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding: 6px 12px;
+  border: 1px solid rgb(112 84 38 / 32%);
+  border-radius: 9px;
+  background: rgb(169 135 78 / 10%);
+  color: #705426;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 140ms ease;
+}
+
+.usernameRevokedAction:hover {
+  transform: translateY(-1px);
+  border-color: rgb(112 84 38 / 55%);
+  background: rgb(169 135 78 / 18%);
+}
+
+.usernameRevokedAction:focus-visible {
+  outline: 2px solid #a9874e;
+  outline-offset: 3px;
+}
+
+:global(html[data-theme="dark"]) .usernameRevokedBanner {
+  border-color: rgb(226 197 141 / 36%);
+  background: #29291f;
+  color: #e8cf9f;
+}
+
+:global(html[data-theme="dark"]) .usernameRevokedBanner > svg {
+  color: #e2c58d;
+}
+
+:global(html[data-theme="dark"]) .usernameRevokedAction {
+  border-color: rgb(226 197 141 / 34%);
+  background: rgb(226 197 141 / 10%);
+  color: #e8cf9f;
+}
+
+:global(html[data-theme="dark"]) .usernameRevokedAction:hover {
+  border-color: rgb(226 197 141 / 54%);
+  background: rgb(226 197 141 / 18%);
 }
 
 .maintenanceBanner,
@@ -1154,7 +1240,7 @@
 .searchSafety svg {
   flex: 0 0 auto;
   margin-top: 1px;
-  color: #92733f;
+  color: var(--warning);
 }
 
 .waitingDetails {
@@ -1183,7 +1269,7 @@
 .retentionNotice svg {
   flex: 0 0 auto;
   margin-top: 1px;
-  color: #92733f;
+  color: var(--warning);
 }
 
 .waitingTimer {
@@ -1191,12 +1277,12 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  color: #6d786f;
+  color: var(--text-secondary);
   font-size: 11px;
 }
 
 .waitingTimer svg {
-  color: #92733f;
+  color: var(--warning);
 }
 
 .waitingTimer time {
@@ -1383,7 +1469,7 @@
   font-size: 43px;
   font-weight: 700;
   letter-spacing: -0.08em;
-  opacity: 0.18;
+  opacity: 0.24;
   transform: rotate(-8deg);
 }
 
@@ -1466,7 +1552,7 @@
 
 .stepCard p {
   margin: 0;
-  color: #747d76;
+  color: var(--text-secondary);
   font-size: 10px;
   line-height: 1.9;
 }
@@ -1564,7 +1650,7 @@
 }
 
 .starterFeedback strong {
-  color: var(--wanas-green);
+  color: var(--text-emphasis);
 }
 
 .guideGrid {
@@ -1620,7 +1706,7 @@
 
 .guideCard p {
   margin: 0;
-  color: #747d76;
+  color: var(--text-secondary);
   font-size: 10px;
   line-height: 1.9;
 }
@@ -1751,25 +1837,29 @@
   border: 1px solid #e9e3d6;
   border-radius: 15px;
   background: rgb(255 253 249 / 88%);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 
-.faqItem[open] {
+.faqItemOpen {
   border-color: rgb(226 197 141 / 72%);
   background: #fffdf8;
 }
 
 .faqQuestion {
   display: flex;
+  width: 100%;
   min-height: 62px;
   align-items: center;
   gap: 13px;
   padding: 12px 17px;
+  border: 0;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
-  list-style: none;
-}
-
-.faqQuestion::-webkit-details-marker {
-  display: none;
+  font: inherit;
+  text-align: start;
 }
 
 .faqNumber {
@@ -1781,7 +1871,7 @@
   border: 1px solid rgb(226 197 141 / 54%);
   border-radius: 11px;
   background: #faf4e7;
-  color: #92733f;
+  color: var(--warning);
   direction: ltr;
   font-size: 9px;
   font-weight: 700;
@@ -1799,15 +1889,35 @@
 .faqChevron {
   flex: 0 0 auto;
   color: #947747;
-  transition: transform 170ms ease;
+  transition: transform 130ms ease;
 }
 
-.faqItem[open] .faqChevron {
+.faqItemOpen .faqChevron {
   transform: rotate(180deg);
 }
 
+.faqAnswerPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 100ms ease;
+}
+
+.faqAnswerPanelOpen {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.faqAnswerInner {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .faqAnswer {
-  padding: 0 63px 17px 22px;
+  padding-block: 0 17px;
+  padding-inline: 63px 22px;
   color: #727b74;
 }
 
@@ -1914,7 +2024,7 @@
 }
 
 .footerBrand small {
-  color: rgb(245 240 230 / 57%);
+  color: rgb(245 240 230 / 80%);
   font-size: 8px;
   letter-spacing: 0.16em;
   direction: ltr;
@@ -1922,7 +2032,7 @@
 
 .footerBrandColumn > p {
   margin: 14px 0 9px;
-  color: rgb(245 240 230 / 68%);
+  color: rgb(245 240 230 / 80%);
   font-size: 10px;
   line-height: 1.9;
 }
@@ -2007,7 +2117,7 @@
 .footerPrivacy > p {
   margin: 0;
   padding: 0 11px 12px;
-  color: rgb(245 240 230 / 68%);
+  color: rgb(245 240 230 / 80%);
   font-size: 9px;
   line-height: 1.9;
 }
@@ -2046,61 +2156,75 @@
   transform: translateX(-3px);
 }
 
-.footerSupport {
+.footerPrivacyLinks .footerContactCard {
+  display: grid;
+  width: 100%;
   grid-column: 1 / -1;
+  grid-template-columns: 34px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
-  margin-top: 3px;
-  padding-top: 10px;
-  border-top: 1px solid rgb(245 240 230 / 13%);
+  align-self: stretch;
+  margin-top: 5px;
+  padding: 10px;
+  border: 1px solid rgb(226 197 141 / 30%);
+  border-radius: 12px;
+  background: rgb(245 240 230 / 5%);
+  color: var(--wanas-ivory);
+  text-decoration: none;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
 }
 
-.footerSupport > strong {
-  display: block;
-  margin: 0 0 7px;
+.footerContactIcon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 36%);
+  border-radius: 10px;
+  background: rgb(226 197 141 / 10%);
+  color: var(--wanas-sand);
+}
+
+.footerContactCopy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.footerContactCopy strong {
   color: var(--wanas-sand);
   font-size: 10px;
+  font-weight: 700;
 }
 
-.footerSupportEmail {
-  display: flex;
-  min-width: 0;
-  width: fit-content;
-  align-items: center;
-  gap: 6px;
-  color: rgb(245 240 230 / 72%);
-  direction: ltr;
+.footerContactCopy small {
+  color: rgb(245 240 230 / 80%);
   font-size: 9px;
-  text-align: start;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color 150ms ease;
+  line-height: 1.6;
 }
 
-.footerSupportEmail svg {
+.footerContactArrow {
   color: var(--wanas-sand);
-  flex: 0 0 auto;
+  transition: transform 160ms ease;
 }
 
-.footerSupportEmail span {
-  text-decoration-line: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 3px;
-  transition: color 150ms ease, text-decoration-color 150ms ease;
+.footerPrivacyLinks .footerContactCard:hover {
+  transform: translateY(-2px);
+  border-color: rgb(226 197 141 / 58%);
+  background: rgb(245 240 230 / 9%);
 }
 
-.footerSupportEmail:hover,
-.footerSupportEmail:focus-visible {
-  color: var(--wanas-ivory);
+.footerPrivacyLinks .footerContactCard:hover .footerContactArrow {
+  transform: translateX(-2px);
 }
 
-.footerPrivacyLinks .footerSupportEmail:hover,
-.footerPrivacyLinks .footerSupportEmail:focus-visible {
-  transform: none;
-}
-
-.footerSupportEmail:hover span,
-.footerSupportEmail:focus-visible span {
-  text-decoration-color: rgb(226 197 141 / 70%);
+.footerPrivacyLinks .footerContactCard:focus-visible {
+  outline: 2px solid var(--wanas-sand);
+  outline-offset: 3px;
 }
 
 .sectionJumpTarget {
@@ -2134,7 +2258,7 @@
   gap: 12px;
   margin: 0 auto;
   border-top: 1px solid rgb(245 240 230 / 13%);
-  color: rgb(245 240 230 / 55%);
+  color: rgb(245 240 230 / 80%);
   font-size: 9px;
 }
 
@@ -2335,7 +2459,7 @@
 
 .chatWaitingCopy p {
   margin: 5px 0 0;
-  color: #747d76;
+  color: var(--text-secondary);
   font-size: 10px;
   line-height: 1.7;
 }
@@ -2793,7 +2917,7 @@
 }
 
 .myMessageBubble time {
-  color: rgb(245 240 230 / 66%);
+  color: rgb(245 240 230 / 80%);
 }
 
 .emptyConversation {
@@ -3181,7 +3305,7 @@
 
 .composerHint {
   margin: 0;
-  color: #929991;
+  color: var(--text-muted);
   font-size: 9px;
 }
 
@@ -3952,7 +4076,8 @@
   }
 
   .faqAnswer {
-    padding: 0 54px 14px 15px;
+    padding-block: 0 14px;
+    padding-inline: 54px 15px;
   }
 
   .faqAnswer p {
@@ -4380,10 +4505,13 @@
   .endedActions button,
   .footerLinks a,
   .footerLinks button,
+  .footerPrivacyLinks .footerContactCard,
+  .footerContactArrow,
   .backToTop,
   .footerPrivacy summary svg:last-child,
   .headerNav a,
-  .headerNav a::after {
+  .headerNav a::after,
+  .usernameRevokedAction {
     transition: none;
   }
 
@@ -4397,12 +4525,16 @@
 
   .endedActions button:hover,
   .footerLinks a:hover,
-  .footerLinks button:hover {
+  .footerLinks button:hover,
+  .footerPrivacyLinks .footerContactCard:hover,
+  .footerPrivacyLinks .footerContactCard:hover .footerContactArrow {
     transform: none;
   }
 
   .starterPrompt,
   .guideCard,
+  .faqItem,
+  .faqAnswerPanel,
   .faqChevron {
     transition: none;
   }
@@ -5154,10 +5286,6 @@
     font-size: 10px;
   }
 
-  .footerSupport {
-    margin-top: 4px;
-  }
-
   .footerBottom {
     min-height: 58px;
   }
@@ -5293,6 +5421,16 @@
     transform: none;
   }
 
+  .footerPrivacyLinks .footerContactCard {
+    min-height: 58px;
+    padding: 9px;
+    border-radius: 11px;
+  }
+
+  .footerPrivacyLinks .footerContactCard:hover {
+    transform: none;
+  }
+
   .footerBottom {
     display: grid;
     min-height: 0;
@@ -5386,7 +5524,7 @@
     .selectOption[data-active="true"],
     .selectOption:hover,
     .starterPrompt:hover,
-    .faqItem[open],
+    .faqItemOpen,
     .onlineMenuButton:hover,
     .onlineMenuButton[aria-expanded="true"],
     .emojiOption:hover
@@ -5430,6 +5568,26 @@
   border-color: rgb(232 199 126 / 28%);
   background: var(--surface-warning);
   color: var(--warning);
+}
+
+:global(html[data-theme="dark"]) .appShell .starterFeedback strong {
+  color: var(--text-emphasis);
+}
+
+:global(html[data-theme="dark"]) .appShell .openingDraftLabel,
+:global(html[data-theme="dark"]) .appShell .openingDraftRemove {
+  color: var(--text-primary);
+}
+
+:global(html[data-theme="dark"]) .appShell .openingDraftLabel svg,
+:global(html[data-theme="dark"]) .appShell .maintenanceBanner > svg,
+:global(html[data-theme="dark"]) .appShell .configNotice > svg,
+:global(html[data-theme="dark"]) .appShell .searchSafety svg {
+  color: var(--warning);
+}
+
+:global(html[data-theme="dark"]) .appShell .openingDraftRemove:hover {
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface-warning));
 }
 
 :global(html[data-theme="dark"]) .appShell :is(.lobbyMain, .chatMain) :is(
@@ -5643,8 +5801,8 @@
 }
 
 :global(html[data-theme="dark"]) .appShell .bottomNoteDecoration {
-  color: var(--warning);
-  opacity: 0.48;
+  color: var(--wanas-sand);
+  opacity: 0.22;
 }
 
 .appShellChat {
@@ -5777,7 +5935,7 @@
 }
 
 .chatPartnerIdentity small {
-  color: rgb(245 240 230 / 68%);
+  color: rgb(245 240 230 / 80%);
   font-size: 9px;
 }
 
@@ -6067,7 +6225,7 @@
 }
 
 .myMessageBubble time {
-  color: rgb(245 240 230 / 68%);
+  color: rgb(245 240 230 / 80%);
 }
 
 .messageReactionControl {

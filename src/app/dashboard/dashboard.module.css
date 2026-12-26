@@ -18,13 +18,31 @@
 }
 
 .loginPage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   background:
-    radial-gradient(ellipse at 12% 9%, rgb(226 197 141 / 18%), transparent 26rem),
-    radial-gradient(ellipse at 90% 92%, rgb(23 61 53 / 9%), transparent 30rem),
-    var(--bg-main);
+    radial-gradient(ellipse at 12% 9%, rgb(23 61 53 / 9%), transparent 30rem),
+    radial-gradient(ellipse at 90% 92%, rgb(226 197 141 / 18%), transparent 32rem),
+    linear-gradient(145deg, #f7f5ef 0%, #eef2ed 54%, #e8eee9 100%);
+}
+
+.loginBackdrop {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse at 50% 48%, rgb(23 61 53 / 8%), transparent 52%),
+    linear-gradient(rgb(23 61 53 / 3%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(23 61 53 / 3%) 1px, transparent 1px);
+  background-size: auto, 64px 64px, 64px 64px;
+  mask-image: radial-gradient(ellipse at center, #000 15%, transparent 82%);
 }
 
 .loginShell {
+  position: relative;
+  z-index: 1;
   display: grid;
   width: min(100%, 1160px);
   min-height: min(720px, calc(100dvh - 64px));
@@ -110,7 +128,7 @@
 }
 
 .loginBrandText small {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
@@ -147,7 +165,7 @@
 }
 
 .brandText span {
-  color: #718078;
+  color: var(--text-muted);
   direction: ltr;
   font-size: 10px;
   letter-spacing: 0.17em;
@@ -210,6 +228,10 @@
 
 .loginForm {
   gap: 19px;
+}
+
+.loginStep {
+  animation: loginStepEnter 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .field {
@@ -277,8 +299,14 @@
   width: 100%;
 }
 
-.passwordInput input {
-  padding-inline-end: 48px;
+.passwordInput[dir="ltr"] input {
+  padding-left: 48px;
+  padding-right: 14px;
+}
+
+.passwordInput[dir="rtl"] input {
+  padding-left: 14px;
+  padding-right: 48px;
 }
 
 .passwordToggle {
@@ -293,7 +321,7 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #718078;
+  color: var(--text-muted);
   cursor: pointer;
   transition:
     background 150ms ease,
@@ -323,16 +351,71 @@
   box-shadow: 0 9px 20px rgb(23 61 53 / 14%);
 }
 
+.rtlArrow {
+  transform: rotate(180deg);
+}
+
 .loginSubmit:hover:not(:disabled) {
   box-shadow: 0 12px 24px rgb(23 61 53 / 21%);
 }
 
 .otpInput {
+  width: 100%;
+  min-width: 0;
   min-height: 58px;
-  letter-spacing: 0.42em;
+  padding: 0;
+  border-radius: 14px;
+  background: var(--bg-card);
+  color: #173d35;
+  direction: ltr;
   text-align: center !important;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background 150ms ease;
+}
+
+.otpCodePanel {
+  padding: 12px;
+  border: 1px solid rgb(23 61 53 / 12%);
+  border-radius: 18px;
+  background: rgb(23 61 53 / 3%);
+}
+
+.otpInputs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(5px, 1.4vw, 10px);
+}
+
+.field .otpInput {
+  min-height: 58px;
+  padding: 0;
+  border-radius: 13px;
+  font-size: clamp(18px, 3.2vw, 22px);
+}
+
+.field .otpInput:focus {
+  border-color: #a9874e;
+  box-shadow: 0 0 0 3px rgb(226 197 141 / 28%);
+  transform: translateY(-1px);
+}
+
+.field .otpInputFilled {
+  border-color: rgb(35 100 73 / 34%);
+  background: #f1f5ef;
+}
+
+.otpPulse {
+  animation: otpSentPulse 720ms ease-out both;
+}
+
+.otpShake {
+  animation: otpErrorShake 360ms ease-in-out;
 }
 
 .otpResendButton,
@@ -358,6 +441,33 @@
   color: #173d35;
 }
 
+.otpResendButton {
+  min-height: 48px;
+  border: 1px solid rgb(23 61 53 / 12%);
+  border-radius: 13px;
+  background: var(--bg-surface);
+  color: #315046;
+  font-weight: 650;
+}
+
+.otpCountdown {
+  display: inline-grid;
+  min-width: 36px;
+  min-height: 28px;
+  place-items: center;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: rgb(35 100 73 / 9%);
+  color: #236449;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+}
+
+.otpBackButton {
+  min-height: 42px;
+  border-radius: 11px;
+}
+
 .otpResendButton:disabled,
 .otpBackButton:disabled {
   cursor: wait;
@@ -366,6 +476,10 @@
 
 .otpBackButton svg {
   transform: rotate(180deg);
+}
+
+.otpBackButton[dir="rtl"] svg {
+  transform: none;
 }
 
 .loginHomeLink {
@@ -469,7 +583,7 @@
 }
 
 .loginBrandHeader small {
-  color: rgb(245 240 230 / 57%);
+  color: rgb(245 240 230 / 80%);
   direction: ltr;
   font-size: 9px;
   letter-spacing: 0.15em;
@@ -503,7 +617,7 @@
 .loginBrandContent > p {
   max-width: 390px;
   margin: 0;
-  color: rgb(245 240 230 / 70%);
+  color: rgb(245 240 230 / 80%);
   font-size: 13px;
   line-height: 1.9;
 }
@@ -580,7 +694,7 @@
 }
 
 .loginTrustItem span {
-  color: rgb(245 240 230 / 60%);
+  color: rgb(245 240 230 / 80%);
   font-size: 9px;
   line-height: 1.5;
 }
@@ -590,7 +704,7 @@
   justify-content: space-between;
   gap: 12px;
   margin-top: 25px;
-  color: rgb(245 240 230 / 48%);
+  color: rgb(245 240 230 / 80%);
   font-size: 9px;
 }
 
@@ -662,6 +776,43 @@
   color: #173d35;
 }
 
+.signOutButton {
+  border-color: rgb(23 61 53 / 16%);
+  color: #53625a;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.signOutButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgb(23 61 53 / 28%);
+  background: rgb(23 61 53 / 7%);
+  color: #173d35;
+  box-shadow: 0 4px 12px rgb(23 61 53 / 10%);
+}
+
+.signOutButton:focus-visible {
+  outline: 2px solid #a9874e;
+  outline-offset: 3px;
+}
+
+.signOutButton:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  background: rgb(23 61 53 / 12%);
+  box-shadow: none;
+}
+
+.signOutButton:disabled {
+  border-color: rgb(23 61 53 / 12%);
+  background: rgb(23 61 53 / 4%);
+  color: #68766e;
+  opacity: 1;
+}
+
 .dangerButton {
   min-height: 38px;
   padding: 0 11px;
@@ -719,6 +870,150 @@
 .floatingToast svg {
   flex: 0 0 auto;
   color: #a9d8b8;
+}
+
+.welcomeToast {
+  position: fixed;
+  z-index: 1400;
+  inset-block-start: max(18px, env(safe-area-inset-top));
+  display: flex;
+  width: min(430px, calc(100vw - 32px));
+  min-height: 72px;
+  align-items: center;
+  gap: 12px;
+  overflow: hidden;
+  padding: 13px 15px 17px;
+  border: 1px solid rgb(169 135 78 / 38%);
+  border-radius: 16px;
+  background: #fffefa;
+  color: #173d35;
+  box-shadow: 0 16px 42px rgb(23 61 53 / 18%);
+}
+
+.welcomeToastArabic {
+  left: max(18px, env(safe-area-inset-left));
+  right: auto;
+  animation: welcomeToastEnterFromLeft 280ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.welcomeToastLtr {
+  left: auto;
+  right: max(18px, env(safe-area-inset-right));
+  animation: welcomeToastEnterFromRight 280ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.welcomeToastArabic.welcomeToastExiting {
+  animation: welcomeToastExitToLeft 240ms ease-in both;
+}
+
+.welcomeToastLtr.welcomeToastExiting {
+  animation: welcomeToastExitToRight 240ms ease-in both;
+}
+
+.welcomeToastIcon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgb(35 100 73 / 14%);
+  border-radius: 12px;
+  background: rgb(35 100 73 / 9%);
+  color: #236449;
+}
+
+.welcomeToastMessage {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.welcomeToastSoundButton,
+.welcomeToastClose {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #53625a;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.welcomeToastSoundButton:hover,
+.welcomeToastClose:hover {
+  border-color: rgb(23 61 53 / 12%);
+  background: rgb(23 61 53 / 7%);
+  color: #173d35;
+}
+
+.welcomeToastSoundButton:focus-visible,
+.welcomeToastClose:focus-visible {
+  outline: 2px solid #a9874e;
+  outline-offset: 2px;
+}
+
+.welcomeToastProgress {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: 3px;
+  overflow: hidden;
+  background: rgb(169 135 78 / 14%);
+}
+
+.welcomeToastProgress > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: scaleX(1);
+  animation: welcomeToastCountdown 4s linear forwards;
+  background: #a9874e;
+}
+
+.welcomeToastProgressRtl > span {
+  transform-origin: right center;
+}
+
+.welcomeToastProgressLtr > span {
+  transform-origin: left center;
+}
+
+:global(html[data-theme="dark"]) .page .welcomeToast {
+  border-color: rgb(226 197 141 / 30%);
+  background: #202a25;
+  color: #eee8dc;
+  box-shadow: 0 16px 42px rgb(0 0 0 / 34%);
+}
+
+:global(html[data-theme="dark"]) .page .welcomeToastIcon {
+  border-color: rgb(169 216 184 / 20%);
+  background: rgb(169 216 184 / 10%);
+  color: #a9d8b8;
+}
+
+:global(html[data-theme="dark"]) .page .welcomeToastSoundButton,
+:global(html[data-theme="dark"]) .page .welcomeToastClose {
+  color: #c7d0c9;
+}
+
+:global(html[data-theme="dark"]) .page .welcomeToastSoundButton:hover,
+:global(html[data-theme="dark"]) .page .welcomeToastClose:hover {
+  border-color: rgb(226 197 141 / 18%);
+  background: rgb(226 197 141 / 9%);
+  color: #fff8e9;
+}
+
+.welcomeToastProgress > span {
+  will-change: transform;
 }
 
 .cleanupActions {
@@ -783,12 +1078,12 @@
 }
 
 .sidebar .brandText span {
-  color: rgb(245 240 230 / 62%);
+  color: rgb(245 240 230 / 80%);
 }
 
 .navLabel {
   margin: 0 12px 12px;
-  color: rgb(245 240 230 / 55%);
+  color: rgb(245 240 230 / 80%);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -838,7 +1133,7 @@
   display: grid;
   min-width: 0;
   gap: 4px;
-  color: rgb(245 240 230 / 60%);
+  color: rgb(245 240 230 / 80%);
   font-size: 11px;
 }
 
@@ -855,6 +1150,32 @@
 .sidebar .quietButton {
   justify-content: flex-start;
   color: #e2c58d;
+}
+
+.sidebar .signOutButton {
+  border-color: transparent;
+  color: #e2c58d;
+}
+
+.sidebar .signOutButton:hover:not(:disabled) {
+  border-color: rgb(226 197 141 / 34%);
+  background: rgb(245 240 230 / 10%);
+  color: #fffefa;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+}
+
+.sidebar .signOutButton:focus-visible {
+  outline-color: #e2c58d;
+}
+
+.sidebar .signOutButton:active:not(:disabled) {
+  background: rgb(245 240 230 / 14%);
+}
+
+.sidebar .signOutButton:disabled {
+  border-color: rgb(245 240 230 / 8%);
+  background: rgb(245 240 230 / 6%);
+  color: rgb(245 240 230 / 62%);
 }
 
 .main {
@@ -949,7 +1270,7 @@
   border: 1px solid rgb(23 61 53 / 12%);
   border-radius: 11px;
   background: #fffefa;
-  color: #718078;
+  color: var(--text-muted);
 }
 
 .quickSearchForm input {
@@ -984,7 +1305,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: #718078;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -995,7 +1316,7 @@
 }
 
 .lastRefreshed {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -1075,7 +1396,7 @@
 
 .sectionIntro p {
   margin: 7px 0 0;
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.75;
 }
@@ -1155,7 +1476,7 @@
 }
 
 .statCopy span {
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -1189,7 +1510,7 @@
 
 .panelHeader p {
   margin: 6px 0 0;
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -1310,7 +1631,7 @@
 }
 
 .usageLimitsGrid .field small {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
   font-weight: 400;
 }
@@ -1331,7 +1652,7 @@
 
 .analyticsSummary article span,
 .analyticsSummary article small {
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 11px;
 }
 
@@ -1387,7 +1708,7 @@
 }
 
 .analyticsDay time {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
 }
 
@@ -1396,7 +1717,7 @@
   justify-content: center;
   gap: 18px;
   margin-top: 12px;
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 10px;
 }
 
@@ -1455,7 +1776,7 @@
 }
 
 .blockedPatternItem > div span {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
 }
 
@@ -1512,7 +1833,7 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  color: #718078;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
@@ -1625,7 +1946,7 @@
 
 .auditDetails {
   margin-top: 11px;
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -1704,6 +2025,36 @@
 
 :global(html[data-theme="dark"]) .page .visitorStarButtonActive {
   background: #493b21;
+}
+
+:global(html[data-theme="dark"]) .page .visitorStarStatusAwarded {
+  border-color: rgb(255 215 107 / 42%);
+  background: #2f2a1e;
+  color: #ffd76b;
+}
+
+:global(html[data-theme="dark"]) .page .visitorStarStatusUnawarded {
+  border-color: rgb(226 197 141 / 20%);
+  background: rgb(226 197 141 / 6%);
+  color: #b4beb7;
+}
+
+:global(html[data-theme="dark"]) .page .visitorClearUsernameButton {
+  border-color: rgb(240 148 131 / 30%);
+  background: #352522;
+  color: #f0a091;
+}
+
+:global(html[data-theme="dark"]) .page .visitorClearUsernameButton:hover:not(:disabled) {
+  border-color: rgb(240 148 131 / 52%);
+  background: #432c27;
+  color: #ffd1c6;
+}
+
+:global(html[data-theme="dark"]) .page .visitorUsernameClearError {
+  border-color: rgb(240 148 131 / 30%);
+  background: #352522;
+  color: #f0a091;
 }
 
 :global(html[data-theme="dark"]) .page .dashboardToolbar,
@@ -1791,6 +2142,32 @@
   color: #e8cf9f;
 }
 
+:global(html[data-theme="dark"]) .page .topBarActions .signOutButton {
+  border-color: rgb(226 197 141 / 24%);
+  color: #d3d9d4;
+}
+
+:global(html[data-theme="dark"]) .page .topBarActions .signOutButton:hover:not(:disabled) {
+  border-color: rgb(226 197 141 / 42%);
+  background: #26342d;
+  color: #fffefa;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+}
+
+:global(html[data-theme="dark"]) .page .topBarActions .signOutButton:focus-visible {
+  outline-color: #e2c58d;
+}
+
+:global(html[data-theme="dark"]) .page .topBarActions .signOutButton:active:not(:disabled) {
+  background: #2c3b33;
+}
+
+:global(html[data-theme="dark"]) .page .topBarActions .signOutButton:disabled {
+  border-color: rgb(226 197 141 / 12%);
+  background: rgb(226 197 141 / 6%);
+  color: #aeb9b1;
+}
+
 :global(html[data-theme="dark"]) .page .dialogBackdrop {
   background: rgb(4 8 6 / 78%);
 }
@@ -1811,7 +2188,7 @@
   padding: 24px 16px;
   border: 1px dashed rgb(23 61 53 / 22%);
   border-radius: 14px;
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.8;
   text-align: center;
@@ -1885,7 +2262,7 @@
   align-items: baseline;
   gap: 9px;
   margin-bottom: 14px;
-  color: #718078;
+  color: var(--text-muted);
   font-size: 12px;
   flex-wrap: wrap;
 }
@@ -1943,8 +2320,33 @@
   color: #c68d18;
 }
 
+.visitorStarStatus {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.visitorStarStatusAwarded {
+  border-color: rgb(198 141 24 / 42%);
+  background: #fff1ca;
+  color: #806018;
+}
+
+.visitorStarStatusUnawarded {
+  border-color: rgb(83 98 90 / 20%);
+  background: rgb(23 61 53 / 4%);
+  color: #53625a;
+}
+
 .visitorUsername {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 12px;
 }
 
@@ -1993,6 +2395,60 @@
   background: #fff1ca;
 }
 
+.visitorClearUsernameButton {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid rgb(162 67 52 / 25%);
+  border-radius: 999px;
+  background: #fff8f5;
+  color: #853d31;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+.visitorClearUsernameButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #a24334;
+  background: #f9e9e3;
+  color: #702f26;
+}
+
+.visitorClearUsernameButton:focus-visible {
+  outline: 2px solid #a9874e;
+  outline-offset: 3px;
+}
+
+.visitorClearUsernameButton:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.visitorClearUsernameButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.visitorUsernameClearError {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid rgb(162 67 52 / 24%);
+  border-radius: 11px;
+  background: #fff5f1;
+  color: #853d31;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
 .visitorFacts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
@@ -2030,7 +2486,7 @@
 
 .resultCount {
   padding-bottom: 12px;
-  color: #718078;
+  color: var(--text-muted);
   font-size: 12px;
 }
 
@@ -2074,12 +2530,12 @@
 .reportStatusLine,
 .reportStatusLine time,
 .roomCardTop time {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
 .reportId {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
@@ -2228,7 +2684,7 @@
 
 .limitNotice {
   margin: 0;
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
   line-height: 1.6;
 }
@@ -2258,7 +2714,7 @@
 
 .roomViewerHeader p {
   margin: 0;
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
 }
 
@@ -2277,7 +2733,7 @@
   border: 1px solid rgb(23 61 53 / 10%);
   border-radius: 12px;
   background: #fffefa;
-  color: #718078;
+  color: var(--text-secondary);
   font-size: 10px;
 }
 
@@ -2314,7 +2770,7 @@
 }
 
 .messagesHeading span {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
 }
 
@@ -2463,7 +2919,7 @@
 .dialogHeader bdi {
   display: inline-block;
   max-width: 100%;
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 10px;
   overflow-wrap: anywhere;
 }
@@ -2502,7 +2958,7 @@
 
 .banTargetDescription {
   margin: 0 0 7px;
-  color: #6b7770;
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -2540,6 +2996,88 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes welcomeToastEnterFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes welcomeToastEnterFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes welcomeToastExitToLeft {
+  to {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+}
+
+@keyframes welcomeToastExitToRight {
+  to {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+
+@keyframes welcomeToastCountdown {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes loginStepEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes otpSentPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(35 100 73 / 0%);
+  }
+
+  45% {
+    box-shadow: 0 0 0 4px rgb(35 100 73 / 10%);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgb(35 100 73 / 0%);
+  }
+}
+
+@keyframes otpErrorShake {
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+
+  40%,
+  80% {
+    transform: translateX(4px);
   }
 }
 
@@ -2679,7 +3217,7 @@
     padding: 4px 2px;
     border-radius: 10px;
     background: transparent;
-    color: #6b7770;
+    color: var(--text-secondary);
     font-size: 9px;
     line-height: 1.3;
     text-align: center;
@@ -2824,19 +3362,38 @@
     animation-duration: 2s;
   }
 
+  .loginStep,
+  .otpPulse,
+  .otpShake {
+    animation: none !important;
+  }
+
   .primaryButton,
   .secondaryButton,
   .quietButton,
   .dangerButton,
   .navButton,
   .mobileNavButton,
+  .visitorStarButton,
+  .visitorClearUsernameButton,
   .field input,
   .field textarea,
-  .field select {
+  .field select,
+  .passwordToggle,
+  .otpResendButton,
+  .otpBackButton {
     transition: none;
   }
 
   .floatingToast {
+    animation: none;
+  }
+
+  .welcomeToastArabic,
+  .welcomeToastLtr,
+  .welcomeToastArabic.welcomeToastExiting,
+  .welcomeToastLtr.welcomeToastExiting,
+  .welcomeToastProgress > span {
     animation: none;
   }
 }
@@ -2872,7 +3429,7 @@
 }
 
 .matchingToggle small {
-  color: #6b7770;
+  color: var(--text-muted);
   font-size: 11px;
   line-height: 1.65;
 }
@@ -2880,7 +3437,7 @@
 .treeUpdated {
   display: block;
   margin-top: 8px;
-  color: #718078;
+  color: var(--text-muted);
   font-size: 11px;
 }
 
@@ -2983,7 +3540,7 @@
 }
 
 .treeBranchMetrics dt {
-  color: #718078;
+  color: var(--text-muted);
   font-size: 10px;
 }
 
@@ -3004,9 +3561,16 @@
 
 :global(html[data-theme="dark"]) .loginPage {
   background:
-    radial-gradient(ellipse at 12% 9%, rgb(226 197 141 / 8%), transparent 26rem),
-    radial-gradient(ellipse at 90% 92%, rgb(128 189 152 / 7%), transparent 30rem),
-    var(--bg-main);
+    radial-gradient(ellipse at 12% 9%, rgb(128 189 152 / 7%), transparent 30rem),
+    radial-gradient(ellipse at 90% 92%, rgb(226 197 141 / 8%), transparent 32rem),
+    linear-gradient(145deg, #111815 0%, #1b2520 54%, #121815 100%);
+}
+
+:global(html[data-theme="dark"]) .loginBackdrop {
+  background-image:
+    radial-gradient(ellipse at 50% 48%, rgb(128 189 152 / 7%), transparent 52%),
+    linear-gradient(rgb(226 197 141 / 3%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(226 197 141 / 3%) 1px, transparent 1px);
 }
 
 :global(html[data-theme="dark"]) .loginShell {
@@ -3047,6 +3611,38 @@
   color: var(--text-primary);
 }
 
+:global(html[data-theme="dark"]) .page .field .otpInput {
+  border-color: rgb(226 197 141 / 22%);
+  background: #202a25;
+  color: #eee8dc;
+}
+
+:global(html[data-theme="dark"]) .page .field .otpInputFilled {
+  border-color: rgb(128 189 152 / 48%);
+  background: #26362e;
+}
+
+:global(html[data-theme="dark"]) .page .otpCodePanel {
+  border-color: rgb(226 197 141 / 16%);
+  background: rgb(24 33 28 / 78%);
+}
+
+:global(html[data-theme="dark"]) .page .otpResendButton {
+  border-color: rgb(226 197 141 / 18%);
+  background: #202a25;
+  color: #d3d9d4;
+}
+
+:global(html[data-theme="dark"]) .page .otpCountdown {
+  background: rgb(128 189 152 / 14%);
+  color: #b6ddc1;
+}
+
+:global(html[data-theme="dark"]) .page .otpResendButton:hover:not(:disabled),
+:global(html[data-theme="dark"]) .page .otpBackButton:hover:not(:disabled) {
+  color: #e8cf9f;
+}
+
 :global(html[data-theme="dark"]) .page .field {
   color: var(--text-secondary);
 }
@@ -3061,6 +3657,11 @@
 
 :global(html[data-theme="dark"]) .page .passwordToggle {
   color: var(--text-secondary);
+}
+
+:global(html[data-theme="dark"]) .page .passwordToggle:hover:not(:disabled) {
+  background: rgb(226 197 141 / 12%);
+  color: #e8cf9f;
 }
 
 :global(html[data-theme="dark"]) .loginAlert {

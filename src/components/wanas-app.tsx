@@ -27,7 +27,6 @@ import {
   Heart,
   Languages,
   LoaderCircle,
-  Mail,
   MapPin,
   Megaphone,
   MessageCircle,
@@ -985,6 +984,7 @@ function WanasExperience({
   const formatOnlineCount = () => numberFormatter(locale).format(onlineCount);
   const configured = isSupabaseConfigured();
   const [view, setView] = useState<AppView>("lobby");
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [booting, setBooting] = useState(configured);
   const [starting, setStarting] = useState(false);
   const [cancellingSearch, setCancellingSearch] = useState(false);
@@ -1059,6 +1059,9 @@ function WanasExperience({
   const [reporting, setReporting] = useState(false);
   const [passportOpen, setPassportOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [usernameRevoked, setUsernameRevoked] = useState(
+    onboardingProfile?.usernameCleared === true,
+  );
   const [peerProfileOpen, setPeerProfileOpen] = useState(false);
   const [backToTopAnimating, setBackToTopAnimating] = useState(false);
   const passportTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1095,11 +1098,95 @@ function WanasExperience({
   const autoStartRequestedRef = useRef(initialStart !== null);
   const autoStartHandledRef = useRef(false);
   const linkedVisitorProfileRef = useRef<string | null>(null);
+  const usernameStatusCheckingRef = useRef(false);
   const onboardingProfileRef = useRef(onboardingProfile);
 
   useEffect(() => {
     onboardingProfileRef.current = onboardingProfile;
   }, [onboardingProfile]);
+
+  const checkVisitorUsernameStatus = useCallback(async () => {
+    const currentProfile = onboardingProfileRef.current;
+    if (
+      !configured ||
+      !currentProfile?.username ||
+      usernameStatusCheckingRef.current
+    ) {
+      return;
+    }
+
+    usernameStatusCheckingRef.current = true;
+    try {
+      const visitorId =
+        currentProfile.visitorId ?? getOrCreateVisitorId();
+      const response = await fetch(
+        `/api/onboarding?visitorId=${encodeURIComponent(visitorId)}`,
+        {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        },
+      );
+      if (response.status === 404) return;
+      if (!response.ok) {
+        throw new Error(
+          `Visitor username status request failed (${response.status}).`,
+        );
+      }
+
+      const payload: unknown = await response.json();
+      if (
+        !isRecord(payload) ||
+        typeof payload.usernameCleared !== "boolean"
+      ) {
+        throw new Error("Visitor username status response was invalid.");
+      }
+      if (!payload.usernameCleared) return;
+
+      const clearedProfile: OnboardingProfile = {
+        ...currentProfile,
+        username: null,
+        usernameCleared: true,
+      };
+      onboardingProfileRef.current = clearedProfile;
+      if (!onUpdateProfile(clearedProfile)) {
+        console.error("Could not persist the cleared visitor username locally.");
+      }
+      setUsernameRevoked(true);
+      setProfileOpen(true);
+    } catch (error: unknown) {
+      console.error("Could not verify visitor username status", error);
+    } finally {
+      usernameStatusCheckingRef.current = false;
+    }
+  }, [configured, onUpdateProfile]);
+
+  useEffect(() => {
+    if (!onboardingProfile?.username) return;
+
+    const checkIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        void checkVisitorUsernameStatus();
+      }
+    };
+    const interval = window.setInterval(checkIfVisible, 30_000);
+    const initialCheck = window.setTimeout(
+      () => void checkVisitorUsernameStatus(),
+      0,
+    );
+    document.addEventListener("visibilitychange", checkIfVisible);
+    window.addEventListener("focus", checkIfVisible);
+
+    return () => {
+      window.clearTimeout(initialCheck);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", checkIfVisible);
+      window.removeEventListener("focus", checkIfVisible);
+    };
+  }, [
+    checkVisitorUsernameStatus,
+    onboardingProfile?.username,
+    onboardingProfile?.visitorId,
+  ]);
 
   const linkVisitorProfile = useCallback(
     async (userId: string, visitorId: string) => {
@@ -2168,6 +2255,11 @@ function WanasExperience({
 
   const startSearch = useCallback(async (startFreshConversation = false) => {
     if (!configured || starting || booting || cancellingSearch) return;
+    if (usernameRevoked) {
+      setProfileOpen(true);
+      setErrorMessage(t("يجب تعيين يوزر جديد قبل بدء محادثة أخرى."));
+      return;
+    }
     if (maintenanceMode) {
       setErrorMessage(t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة."));
       return;
@@ -2278,6 +2370,7 @@ function WanasExperience({
     setPeerPassportLoading,
     starting,
     t,
+    usernameRevoked,
   ]);
 
   useEffect(() => {
@@ -2305,7 +2398,7 @@ function WanasExperience({
     void startSearch(true);
   }, [booting, configured, startSearch, starting]);
 
-  const cancelSearch = async () => {
+  const cancelSearch = useCallback(async () => {
     if (cancellingSearch) return;
     setCancellingSearch(true);
     setView("lobby");
@@ -2350,7 +2443,7 @@ function WanasExperience({
     } finally {
       setCancellingSearch(false);
     }
-  };
+  }, [cancellingSearch, configured, currentUserId, t]);
 
   const moveToNext = async () => {
     if (!room || roomAction || endingChat) return;
@@ -2741,6 +2834,23 @@ function WanasExperience({
           passportNumber: null,
         }
       : null;
+
+  const handleUsernameRestored = useCallback(() => {
+    setUsernameRevoked(false);
+    setProfileOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!usernameRevoked) return;
+    const action = window.setTimeout(() => {
+      if (view === "searching") {
+        void cancelSearch();
+        return;
+      }
+      if (view === "lobby" || view === "ended") setProfileOpen(true);
+    }, 0);
+    return () => window.clearTimeout(action);
+  }, [cancelSearch, usernameRevoked, view]);
   const hasPeerChatProfile = peerChatPassport?.is_registered === true;
   const peerDisplayName = hasPeerChatProfile
     ? peerChatPassport.display_name
@@ -2821,25 +2931,55 @@ function WanasExperience({
   );
   const faqItems = useMemo(
     () =>
-      FAQ_ITEMS.map((item, index) => (
-        <details className={styles.faqItem} key={item.question}>
-          <summary className={styles.faqQuestion}>
-            <span className={styles.faqNumber}>
-              {String(index + 1).padStart(2, "0")}
-            </span>
-            <span className={styles.faqQuestionText}>{t(item.question)}</span>
-            <ChevronDown
-              className={styles.faqChevron}
-              size={18}
-              aria-hidden="true"
-            />
-          </summary>
-          <div className={styles.faqAnswer}>
-            <p>{t(item.answer)}</p>
-          </div>
-        </details>
-      )),
-    [t],
+      FAQ_ITEMS.map((item, index) => {
+        const isOpen = activeIndex === index;
+        const answerId = `faq-answer-${index}`;
+
+        return (
+          <article
+            className={`${styles.faqItem} ${
+              isOpen ? styles.faqItemOpen : ""
+            }`}
+            key={item.question}
+          >
+            <button
+              className={styles.faqQuestion}
+              type="button"
+              aria-expanded={isOpen}
+              aria-controls={answerId}
+              onClick={() =>
+                setActiveIndex((current) => (current === index ? null : index))
+              }
+            >
+              <span className={styles.faqNumber}>
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span className={styles.faqQuestionText}>
+                {t(item.question)}
+              </span>
+              <ChevronDown
+                className={styles.faqChevron}
+                size={18}
+                aria-hidden="true"
+              />
+            </button>
+            <div
+              className={`${styles.faqAnswerPanel} ${
+                isOpen ? styles.faqAnswerPanelOpen : ""
+              }`}
+              id={answerId}
+              aria-hidden={!isOpen}
+            >
+              <div className={styles.faqAnswerInner}>
+                <div className={styles.faqAnswer}>
+                  <p>{t(item.answer)}</p>
+                </div>
+              </div>
+            </div>
+          </article>
+        );
+      }),
+    [activeIndex, t],
   );
 
   return (
@@ -3199,6 +3339,29 @@ function WanasExperience({
             </aside>
           ))}
       </div>
+
+      {usernameRevoked && (
+        <aside className={styles.usernameRevokedBanner} role="alert">
+          <ShieldAlert size={18} aria-hidden="true" />
+          <div>
+            <strong>{t("تم مسح اسم المستخدم بواسطة الإدارة.")}</strong>
+            <p>
+              {t(
+                "يجب تعيين يوزر جديد قبل بدء محادثة أخرى. أصبح اسمك السابق متاحًا لمستخدمين آخرين.",
+              )}
+            </p>
+          </div>
+          {(view === "lobby" || view === "ended") && (
+            <button
+              type="button"
+              className={styles.usernameRevokedAction}
+              onClick={() => setProfileOpen(true)}
+            >
+              {t("تعيين يوزر جديد")}
+            </button>
+          )}
+        </aside>
+      )}
 
       {errorMessage && (
         <div className={styles.feedbackWrap}>
@@ -4158,16 +4321,23 @@ function WanasExperience({
                 <a href={path("/community-guidelines")}>{t("إرشادات المجتمع")}</a>
                 <a href={path("/safety")}>{t("دليل الأمان")}</a>
                 <a href={path("/about")}>{t("عن وَنَس")}</a>
-                <div className={styles.footerSupport}>
-                  <strong>{t("الدعم")}</strong>
-                  <a
-                    className={styles.footerSupportEmail}
-                    href="mailto:support@wanas.2bd.net"
-                  >
-                    <Mail size={12} aria-hidden="true" />
-                    <span>support@wanas.2bd.net</span>
-                  </a>
-                </div>
+                <Link
+                  className={styles.footerContactCard}
+                  href={path("/support")}
+                >
+                  <span className={styles.footerContactIcon}>
+                    <MessageCircle size={17} aria-hidden="true" />
+                  </span>
+                  <span className={styles.footerContactCopy}>
+                    <strong>{t("مركز التواصل")}</strong>
+                    <small>{t("قنوات الدعم والتواصل والإعلام")}</small>
+                  </span>
+                  <ArrowLeft
+                    className={styles.footerContactArrow}
+                    size={15}
+                    aria-hidden="true"
+                  />
+                </Link>
               </nav>
             </div>
 
@@ -4357,12 +4527,17 @@ function WanasExperience({
         </div>
       )}
 
-      {!isChatView && profileOpen && (
+      {profileOpen &&
+        ((!usernameRevoked && !isChatView) ||
+          (usernameRevoked && (view === "lobby" || view === "ended"))) && (
         <ProfilePanel
+          key={usernameRevoked ? "username-required" : "profile"}
           open={profileOpen}
           profile={onboardingProfile}
+          usernameRequired={usernameRevoked}
           onClose={closeProfile}
           onSave={onUpdateProfile}
+          onUsernameRestored={handleUsernameRestored}
           onRestartOnboarding={onRestartOnboarding}
         />
       )}

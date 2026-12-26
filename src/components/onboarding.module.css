@@ -105,7 +105,7 @@
   border: 1px solid transparent;
   border-radius: 12px;
   background: transparent;
-  color: rgb(245 240 230 / 62%);
+  color: rgb(245 240 230 / 80%);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -941,6 +941,62 @@
   line-height: 1.6;
 }
 
+.usernameStatus {
+  min-height: 16px;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.usernameStatusError {
+  color: var(--danger);
+}
+
+.usernameStatusAvailable {
+  color: var(--success);
+}
+
+.usernameSuggestions {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.usernameSuggestionList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.usernameSuggestion {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+  direction: ltr;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.usernameSuggestion:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-input));
+}
+
+.usernameSuggestion:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .nameFields {
   display: grid;
   gap: 13px;
@@ -1493,7 +1549,8 @@
   .backButton,
   .oauthGuestButton,
   .cinematicDots span,
-  .welcomeSkip {
+  .welcomeSkip,
+  .usernameSuggestion {
     transition: none;
   }
 

@@ -10,6 +10,7 @@ export const SEO_PATHS = [
   "/terms",
   "/community-guidelines",
   "/safety",
+  "/support",
 ] as const;
 
 export function getSiteUrl(): string {

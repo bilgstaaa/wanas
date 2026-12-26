@@ -1549,6 +1549,65 @@ revoke all on function public.admin_set_visitor_star(uuid, boolean)
 grant execute on function public.admin_set_visitor_star(uuid, boolean)
   to authenticated;
 
+create or replace function public.admin_clear_visitor_username(
+  p_visitor_id uuid
+)
+returns table (
+  cleared boolean,
+  previous_username text
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_previous_username text;
+begin
+  if not public.has_admin_permission('can_view_visitor_profiles') then
+    raise exception using
+      errcode = '42501',
+      message = 'Visitor profile management permission required.';
+  end if;
+
+  select profile.username
+    into v_previous_username
+  from public.visitor_profiles as profile
+  where profile.visitor_id = p_visitor_id
+  for update;
+
+  if not found or v_previous_username is null then
+    return query select false, null::text;
+    return;
+  end if;
+
+  update public.visitor_profiles as profile
+  set username = null,
+      updated_at = now()
+  where profile.visitor_id = p_visitor_id;
+
+  insert into public.admin_audit_logs (
+    admin_id, action, target_type, target_id, details
+  )
+  values (
+    (select auth.uid()),
+    'clear_username',
+    'visitor_profile',
+    p_visitor_id::text,
+    jsonb_build_object('previous_username', v_previous_username)
+  );
+
+  return query select true, v_previous_username;
+end;
+$$;
+
+comment on function public.admin_clear_visitor_username(uuid) is
+  'Clears a visitor username for an authorized dashboard admin and records the old username in the audit log.';
+
+revoke all on function public.admin_clear_visitor_username(uuid)
+  from public, anon, authenticated;
+grant execute on function public.admin_clear_visitor_username(uuid)
+  to authenticated;
+
 create or replace function public.admin_get_activity_analytics()
 returns table (
   activity_date date,
@@ -2237,6 +2296,8 @@ revoke all on function public.admin_list_visitor_profiles(
 ) from public, anon, authenticated;
 revoke all on function public.admin_set_visitor_star(uuid, boolean)
   from public, anon, authenticated;
+revoke all on function public.admin_clear_visitor_username(uuid)
+  from public, anon, authenticated;
 revoke all on function public.admin_get_activity_analytics()
   from public, anon, authenticated;
 revoke all on function public.admin_list_reports(text) from public, anon, authenticated;
@@ -2259,6 +2320,8 @@ grant execute on function public.admin_list_visitor_profiles(
   text, text, text, text, text, integer, integer
 ) to authenticated;
 grant execute on function public.admin_set_visitor_star(uuid, boolean)
+  to authenticated;
+grant execute on function public.admin_clear_visitor_username(uuid)
   to authenticated;
 grant execute on function public.admin_get_activity_analytics()
   to authenticated;

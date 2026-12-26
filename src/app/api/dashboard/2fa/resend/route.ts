@@ -1,6 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import { generateOtp, hashOtp } from "@/lib/admin-two-factor";
+import {
+  getOtpEmailContent,
+  resolveOtpLocale,
+} from "@/lib/admin-two-factor-email";
 
 const MAX_REQUEST_BYTES = 2048;
 
@@ -41,6 +45,7 @@ export async function POST(request: Request) {
     return errorResponse("بيانات طلب إعادة الإرسال غير صالحة.");
   }
 
+  const locale = resolveOtpLocale(body.lang);
   const challengeId = body.challengeId.trim();
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -119,26 +124,11 @@ export async function POST(request: Request) {
       secure: smtpPort === 465,
       auth: { user: smtpUser, pass: smtpPass },
     });
+    const emailContent = getOtpEmailContent(otp, locale, "resend");
     await transporter.sendMail({
       from: `"WANAS Support" <${smtpUser}>`,
       to: challenge.email,
-      subject: "رمز تحقق جديد للدخول إلى لوحة إدارة WANAS",
-      text: `رمز التحقق الجديد هو ${otp}. صالح لمدة 5 دقائق ولا تشاركه مع أحد.`,
-      html: `
-        <div style="margin:0;padding:32px 16px;background:#eef3f0;font-family:Tahoma,Arial,sans-serif" dir="rtl">
-          <div style="max-width:520px;margin:auto;border-radius:20px;overflow:hidden;background:#fff;border:1px solid #dde7e1">
-            <div style="padding:26px 28px;background:#173d35;color:#f5f0e6">
-              <div style="color:#e2c58d;font-size:13px;font-weight:700">وَنَس | WANAS</div>
-              <h1 style="margin:10px 0 0;font-size:22px">رمز تحقق جديد للدخول إلى لوحة الإدارة</h1>
-            </div>
-            <div style="padding:28px;text-align:center">
-              <p style="margin:0 0 18px;color:#59665e;font-size:15px;line-height:1.8">تم إنشاء رمز تحقق جديد لحساب المشرف.</p>
-              <div style="direction:ltr;letter-spacing:10px;font-size:32px;font-weight:700;color:#173d35;background:#f5f0e6;border:1px solid #e2c58d;border-radius:14px;padding:18px 10px">${otp}</div>
-              <p style="margin:18px 0 0;color:#748078;font-size:13px">صالح لمدة 5 دقائق ولا تشاركه مع أحد.</p>
-            </div>
-          </div>
-        </div>
-      `,
+      ...emailContent,
     });
 
     return Response.json(

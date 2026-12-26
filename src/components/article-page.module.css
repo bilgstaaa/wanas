@@ -350,13 +350,20 @@
 }
 
 .footerInner {
-  display: flex;
+  display: grid;
   width: min(1120px, calc(100% - 48px));
-  min-height: 76px;
+  min-height: 88px;
+  grid-template-columns: minmax(180px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  margin-inline: auto;
+}
+
+.footerIdentity {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  margin-inline: auto;
+  gap: 16px;
 }
 
 .footerBrand {
@@ -364,6 +371,54 @@
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 700;
+}
+
+.footerInner nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 9px;
+}
+
+.footerInner nav a {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.4;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.footerInner nav a:hover {
+  background: var(--bg-main);
+  color: var(--text-primary);
+}
+
+.footerInner nav a[aria-current="page"] {
+  border-color: rgb(169 135 78 / 34%);
+  background: rgb(169 135 78 / 12%);
+  color: #785b2b;
+  font-weight: 700;
+}
+
+.footerInner nav a:focus-visible {
+  outline: 2px solid #a9874e;
+  outline-offset: 2px;
+}
+
+:global(html[data-theme="dark"]) .footerInner nav a[aria-current="page"] {
+  border-color: rgb(226 197 141 / 40%);
+  background: rgb(226 197 141 / 12%);
+  color: #e2c58d;
 }
 
 @media (max-width: 760px) {
@@ -440,9 +495,29 @@
   }
 
   .footerInner {
+    grid-template-columns: minmax(0, 1fr);
     align-items: flex-start;
-    flex-direction: column;
+    gap: 15px;
     padding-block: 18px;
+  }
+
+  .footerInner nav {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 520px) {
+  .footerInner nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 8px;
+  }
+
+  .footerInner nav a {
+    min-width: 0;
+    padding-inline: 7px;
+    font-size: 10px;
   }
 }
 

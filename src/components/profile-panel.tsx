@@ -27,6 +27,7 @@ import { useLocale } from "@/components/locale-provider";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { Locale } from "@/lib/locale";
 import {
+  getOnboardingUsernameError,
   ONBOARDING_USERNAME_PATTERN,
   type OnboardingProfile,
 } from "@/lib/onboarding";
@@ -42,8 +43,10 @@ type OAuthProvider = (typeof oauthProviders)[number]["provider"];
 type ProfilePanelProps = {
   open: boolean;
   profile: OnboardingProfile | null;
+  usernameRequired: boolean;
   onClose: () => void;
   onSave: (profile: OnboardingProfile) => boolean;
+  onUsernameRestored: () => void;
   onRestartOnboarding: () => void;
 };
 
@@ -386,8 +389,10 @@ function formatTermsDate(value: string, locale: string, fallback: string) {
 export default function ProfilePanel({
   open,
   profile,
+  usernameRequired,
   onClose,
   onSave,
+  onUsernameRestored,
   onRestartOnboarding,
 }: ProfilePanelProps) {
   const { locale, t } = useLocale();
@@ -401,16 +406,21 @@ export default function ProfilePanel({
   } | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeButtonRef.current?.focus();
+    if (usernameRequired) {
+      usernameInputRef.current?.focus();
+    } else {
+      closeButtonRef.current?.focus();
+    }
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        onClose();
+        if (!usernameRequired) onClose();
         return;
       }
 
@@ -438,10 +448,10 @@ export default function ProfilePanel({
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, usernameRequired]);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) onClose();
+    if (!usernameRequired && event.target === event.currentTarget) onClose();
   };
 
   const submitProfile = useCallback(
@@ -450,17 +460,17 @@ export default function ProfilePanel({
       setFeedback(null);
 
       const normalizedName = displayName.trim();
-      const normalizedUsername = username
-        .trim()
-        .replace(/^@+/, "")
-        .toLowerCase();
+      const normalizedUsername = username.toLowerCase();
+      const usernameError = getOnboardingUsernameError(normalizedUsername);
       if (
         normalizedName.length < 2 ||
         normalizedName.length > 40 ||
-        !ONBOARDING_USERNAME_PATTERN.test(normalizedUsername)
+        usernameError
       ) {
         setFeedback({
-          message: t("أدخل اسم عرض من حرفين إلى 40 حرفًا ويوزرًا صالحًا."),
+          message: usernameError
+            ? t(usernameError)
+            : t("أدخل اسم عرض من حرفين إلى 40 حرفًا ويوزرًا صالحًا."),
           kind: "error",
         });
         return;
@@ -484,6 +494,7 @@ export default function ProfilePanel({
         ...profile,
         displayName: normalizedName,
         username: normalizedUsername,
+        usernameCleared: false,
         showName,
       };
       setSaving(true);
@@ -516,26 +527,45 @@ export default function ProfilePanel({
             : t("حُفظت التعديلات على الخادم، لكن تعذّر حفظها على هذا الجهاز."),
           kind: localSaved ? "success" : "warning",
         });
+        if (usernameRequired) onUsernameRestored();
       } catch {
-        const localSaved = onSave(updatedProfile);
-        setFeedback(
-          localSaved
-            ? {
-                message: t(
-                  "حُفظت التعديلات محليًا، لكن تعذّرت مزامنتها. حاول مجددًا.",
-                ),
-                kind: "warning",
-              }
-            : {
-                message: t("تعذّر حفظ التعديلات على الخادم أو هذا الجهاز."),
-                kind: "error",
-              },
-        );
+        if (usernameRequired) {
+          setFeedback({
+            message: t(
+              "تعذّر حفظ اسم المستخدم الجديد على الخادم. حاول مجددًا.",
+            ),
+            kind: "error",
+          });
+        } else {
+          const localSaved = onSave(updatedProfile);
+          setFeedback(
+            localSaved
+              ? {
+                  message: t(
+                    "حُفظت التعديلات محليًا، لكن تعذّرت مزامنتها. حاول مجددًا.",
+                  ),
+                  kind: "warning",
+                }
+              : {
+                  message: t("تعذّر حفظ التعديلات على الخادم أو هذا الجهاز."),
+                  kind: "error",
+                },
+          );
+        }
       } finally {
         setSaving(false);
       }
     },
-    [displayName, onSave, profile, showName, t, username],
+    [
+      displayName,
+      onSave,
+      onUsernameRestored,
+      profile,
+      showName,
+      t,
+      username,
+      usernameRequired,
+    ],
   );
 
   if (!open) return null;
@@ -560,7 +590,11 @@ export default function ProfilePanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-panel-title"
-        aria-describedby="profile-panel-description"
+        aria-describedby={
+          usernameRequired
+            ? "profile-panel-description username-reset-notice"
+            : "profile-panel-description"
+        }
       >
         <header className={styles.header}>
           <div className={styles.headerIdentity}>
@@ -571,22 +605,37 @@ export default function ProfilePanel({
               <span className={styles.eyebrow}>{t("مساحتك في وَنَس")}</span>
               <h2 id="profile-panel-title">{t("بروفايل وَنَس")}</h2>
               <p id="profile-panel-description">
-                {t("عدّل الاسم الظاهر وتحكم بما تشاركه في المحادثة.")}
+                {usernameRequired
+                  ? t("يجب تعيين يوزر جديد لمتابعة استخدام وَنَس.")
+                  : t("عدّل الاسم الظاهر وتحكم بما تشاركه في المحادثة.")}
               </p>
             </div>
           </div>
-          <button
-            ref={closeButtonRef}
-            className={styles.closeButton}
-            type="button"
-            onClick={onClose}
-            aria-label={t("إغلاق البروفايل")}
-          >
-            <X size={19} aria-hidden="true" />
-          </button>
+          {!usernameRequired && (
+            <button
+              ref={closeButtonRef}
+              className={styles.closeButton}
+              type="button"
+              onClick={onClose}
+              aria-label={t("إغلاق البروفايل")}
+            >
+              <X size={19} aria-hidden="true" />
+            </button>
+          )}
         </header>
 
         <div className={styles.content}>
+          {usernameRequired && (
+            <p
+              id="username-reset-notice"
+              className={`${styles.feedback} ${styles.warning}`}
+              role="alert"
+            >
+              {t(
+                "مسح مشرف وَنَس اسم المستخدم الخاص بك. أصبح اسمك السابق متاحًا للآخرين؛ عيّن يوزرًا جديدًا للمتابعة.",
+              )}
+            </p>
+          )}
           {!profile ? (
             <div className={styles.emptyState}>
               <UserRound size={25} aria-hidden="true" />
@@ -673,15 +722,14 @@ export default function ProfilePanel({
                     <input
                       autoComplete="username"
                       autoCapitalize="none"
-                      maxLength={24}
+                      maxLength={20}
                       minLength={3}
                       pattern={ONBOARDING_USERNAME_PATTERN.source}
+                      ref={usernameInputRef}
                       spellCheck={false}
                       value={username}
                       onChange={(event) =>
-                        setUsername(
-                          event.target.value.replace(/^@+/, "").toLowerCase(),
-                        )
+                        setUsername(event.target.value.toLowerCase())
                       }
                       readOnly={Boolean(profile.username)}
                       required
@@ -692,7 +740,7 @@ export default function ProfilePanel({
                     {profile.username
                       ? t("اسم المستخدم لا يمكن تغييره الآن.")
                       : t(
-                          "3 إلى 24 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية فقط، من دون نقاط أو مسافات.",
+                          "3 إلى 20 حرفًا: حروف إنجليزية صغيرة وأرقام وشرطة سفلية واحدة أو اثنتان بين الحروف، مع حرف إنجليزي واحد على الأقل.",
                         )}
                   </small>
                 </label>

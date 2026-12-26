@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   ArrowRight,
   Globe,
@@ -32,6 +33,7 @@ export default function InfoPage({
   sections,
 }: InfoPageProps) {
   const { t, path } = useLocale();
+  const pathname = usePathname();
 
   return (
     <div className={styles.shell}>
@@ -106,11 +108,44 @@ export default function InfoPage({
             <LocaleSwitcher />
           </div>
           <nav aria-label={t("صفحات وَنَس")}>
-            <Link href={path("/privacy")}>{t("الخصوصية")}</Link>
-            <Link href={path("/terms")}>{t("الشروط")}</Link>
-            <Link href={path("/community-guidelines")}>{t("المجتمع")}</Link>
-            <Link href={path("/safety")}>{t("الأمان")}</Link>
-            <Link href={path("/about")}>{t("من نحن")}</Link>
+            <Link
+              href={path("/privacy")}
+              aria-current={pathname === path("/privacy") ? "page" : undefined}
+            >
+              {t("الخصوصية")}
+            </Link>
+            <Link
+              href={path("/terms")}
+              aria-current={pathname === path("/terms") ? "page" : undefined}
+            >
+              {t("الشروط")}
+            </Link>
+            <Link
+              href={path("/community-guidelines")}
+              aria-current={
+                pathname === path("/community-guidelines") ? "page" : undefined
+              }
+            >
+              {t("المجتمع")}
+            </Link>
+            <Link
+              href={path("/safety")}
+              aria-current={pathname === path("/safety") ? "page" : undefined}
+            >
+              {t("الأمان")}
+            </Link>
+            <Link
+              href={path("/about")}
+              aria-current={pathname === path("/about") ? "page" : undefined}
+            >
+              {t("من نحن")}
+            </Link>
+            <Link
+              href={path("/support")}
+              aria-current={pathname === path("/support") ? "page" : undefined}
+            >
+              {t("مركز التواصل")}
+            </Link>
           </nav>
         </div>
       </footer>

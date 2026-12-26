@@ -423,6 +423,15 @@ export type Database = {
         };
         Returns: boolean;
       };
+      admin_clear_visitor_username: {
+        Args: {
+          p_visitor_id: string;
+        };
+        Returns: {
+          cleared: boolean;
+          previous_username: string | null;
+        }[];
+      };
       get_public_visitor_star: {
         Args: {
           p_visitor_id: string;

@@ -18,6 +18,7 @@ import {
   mobileChatArticle,
   type MobileChatArticleContent,
 } from "@/lib/article-content";
+import { translate } from "@/lib/i18n";
 import { localizedPath, type Locale } from "@/lib/locale";
 import styles from "./article-page.module.css";
 
@@ -192,11 +193,45 @@ export default function ArticlePage({
 
       <footer className={styles.footer}>
         <div className={styles.footerInner}>
-          <Link className={styles.footerBrand} href={localizedPath(locale, "/")}>
-            <Globe size={16} aria-hidden="true" />
-            وَنَس | WANAS
-          </Link>
-          <LocaleSwitcher />
+          <div className={styles.footerIdentity}>
+            <Link
+              className={styles.footerBrand}
+              href={localizedPath(locale, "/")}
+            >
+              <Globe size={16} aria-hidden="true" />
+              وَنَس | WANAS
+            </Link>
+            <LocaleSwitcher />
+          </div>
+          <nav aria-label={translate(locale, "صفحات وَنَس")}>
+            <Link
+              href={localizedPath(
+                locale,
+                "/articles/mobile-chat-without-app",
+              )}
+              aria-current="page"
+            >
+              {content.title}
+            </Link>
+            <Link href={localizedPath(locale, "/privacy")}>
+              {translate(locale, "الخصوصية")}
+            </Link>
+            <Link href={localizedPath(locale, "/terms")}>
+              {translate(locale, "الشروط")}
+            </Link>
+            <Link href={localizedPath(locale, "/community-guidelines")}>
+              {translate(locale, "المجتمع")}
+            </Link>
+            <Link href={localizedPath(locale, "/safety")}>
+              {translate(locale, "الأمان")}
+            </Link>
+            <Link href={localizedPath(locale, "/about")}>
+              {translate(locale, "من نحن")}
+            </Link>
+            <Link href={localizedPath(locale, "/support")}>
+              {translate(locale, "مركز التواصل")}
+            </Link>
+          </nav>
         </div>
       </footer>
     </div>

@@ -4,7 +4,91 @@ export const VISITOR_ID_STORAGE_KEY = "wanas.visitor-id.v1";
 export const ONBOARDING_COOKIE = "wanas-onboarding-complete";
 export const ONBOARDING_MINIMUM_AGE = 16;
 export const LEGACY_ONBOARDING_MAXIMUM_AGE = 120;
-export const ONBOARDING_USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,24}$/;
+export const ONBOARDING_USERNAME_PATTERN =
+  /^(?=.{3,20}$)(?=.*[a-z])[a-z0-9]+(?:_{1,2}[a-z0-9]+)*$/;
+const LEGACY_ONBOARDING_USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,24}$/;
+const RESERVED_ONBOARDING_USERNAMES = new Set([
+  "admin",
+  "wanas",
+  "support",
+  "mod",
+  "moderator",
+  "official",
+  "system",
+]);
+const OBVIOUS_USERNAME_PATTERNS = [
+  /(.)\1{4,}/,
+  /(?:01234|12345|23456|34567|45678|56789|67890|98765|87654|76543|65432|54321|43210)/,
+  /(?:abcde|bcdef|cdefg|defgh|efghi|fghij|ghijk|hijkl|ijklm|jklmn|klmno|lmnop|mnopq|nopqr|opqrs|pqrst|qrstu|rstuv|stuvw|tuvwx|uvwxy|vwxyz|zyxwv|yxwvu|xwvut|wvuts|vutsr|utsrq|tsrqp|srqpo|rqpon|qponm|ponml|onmlk|nmlkj|mlkji|lkjih|kjihg|jihgf|ihgfe|hgfed|gfedc|fedcb|edcba|qwerty|asdfgh|zxcvbn|poiuyt|lkjhgf|mnbvcx)/,
+];
+
+export type OnboardingUsernameError =
+  | "استخدم حروفًا إنجليزية صغيرة وأرقامًا وشرطة سفلية فقط."
+  | "يجب أن يتكوّن اسم المستخدم من 3 إلى 20 حرفًا."
+  | "يجب أن يحتوي اسم المستخدم على حرف إنجليزي واحد على الأقل."
+  | "لا يمكن أن يبدأ أو ينتهي اسم المستخدم بشرطة سفلية، ولا يسمح بثلاث شرطات متتالية."
+  | "لا تكرر الحرف أو الرقم نفسه خمس مرات متتالية."
+  | "تجنب الأنماط المتسلسلة أو العشوائية الواضحة في اسم المستخدم."
+  | "هذا الاسم محجوز. اختر اسمًا آخر."
+  | "استخدم حروفًا أو أرقامًا بين الشرطات السفلية.";
+
+export function getOnboardingUsernameError(
+  username: string,
+): OnboardingUsernameError | null {
+  if (!/^[a-z0-9_]*$/.test(username)) {
+    return "استخدم حروفًا إنجليزية صغيرة وأرقامًا وشرطة سفلية فقط.";
+  }
+  if (username.length < 3 || username.length > 20) {
+    return "يجب أن يتكوّن اسم المستخدم من 3 إلى 20 حرفًا.";
+  }
+  if (!/[a-z]/.test(username)) {
+    return "يجب أن يحتوي اسم المستخدم على حرف إنجليزي واحد على الأقل.";
+  }
+  if (username.startsWith("_") || username.endsWith("_") || username.includes("___")) {
+    return "لا يمكن أن يبدأ أو ينتهي اسم المستخدم بشرطة سفلية، ولا يسمح بثلاث شرطات متتالية.";
+  }
+  if (RESERVED_ONBOARDING_USERNAMES.has(username)) {
+    return "هذا الاسم محجوز. اختر اسمًا آخر.";
+  }
+  if (OBVIOUS_USERNAME_PATTERNS.some((pattern) => pattern.test(username))) {
+    return OBVIOUS_USERNAME_PATTERNS[0].test(username)
+      ? "لا تكرر الحرف أو الرقم نفسه خمس مرات متتالية."
+      : "تجنب الأنماط المتسلسلة أو العشوائية الواضحة في اسم المستخدم.";
+  }
+  if (!ONBOARDING_USERNAME_PATTERN.test(username)) {
+    return "استخدم حروفًا أو أرقامًا بين الشرطات السفلية.";
+  }
+  return null;
+}
+
+export function getOnboardingUsernameSuggestions(username: string): string[] {
+  const candidates = new Set<string>();
+  const addCandidate = (candidate: string) => {
+    if (
+      candidate !== username &&
+      getOnboardingUsernameError(candidate) === null
+    ) {
+      candidates.add(candidate);
+    }
+  };
+  const appendSuffix = (suffix: string) => {
+    const prefix = username
+      .slice(0, 20 - suffix.length)
+      .replace(/_+$/, "");
+    addCandidate(`${prefix}${suffix}`);
+  };
+
+  for (let number = 1; number <= 9; number += 1) {
+    appendSuffix(`_${number}`);
+  }
+  appendSuffix("_26");
+  appendSuffix("_chat");
+  appendSuffix("_wanas");
+  if (username.length <= 16) addCandidate(`hey_${username}`);
+  if (username.length <= 16) addCandidate(`the_${username}`);
+
+  return [...candidates].slice(0, 10);
+}
 
 export const ONBOARDING_AGE_RANGES = [
   { value: "16-21", minimum: 16, maximum: 21 },
@@ -26,6 +110,7 @@ export type OnboardingProfile = {
   showName: boolean;
   displayName: string | null;
   username: string | null;
+  usernameCleared?: boolean;
   termsAcceptedAt: string;
   completedAt: string;
 };
@@ -65,8 +150,9 @@ function isOnboardingProfile(value: unknown): value is OnboardingProfile {
     (typeof value.displayName === "string" &&
       value.displayName.trim().length >= 2 &&
       value.displayName.trim().length <= 40 &&
-      typeof value.username === "string" &&
-      ONBOARDING_USERNAME_PATTERN.test(value.username));
+      (value.username === null ||
+        (typeof value.username === "string" &&
+          LEGACY_ONBOARDING_USERNAME_PATTERN.test(value.username))));
   const hasValidAge =
     isOnboardingAgeRange(value.age) ||
     (typeof value.age === "number" &&
@@ -86,6 +172,9 @@ function isOnboardingProfile(value: unknown): value is OnboardingProfile {
     hasValidAge &&
     typeof value.showName === "boolean" &&
     hasValidName &&
+    (value.usernameCleared === undefined ||
+      typeof value.usernameCleared === "boolean") &&
+    !(value.usernameCleared === true && value.username !== null) &&
     typeof value.termsAcceptedAt === "string" &&
     typeof value.completedAt === "string"
   );

@@ -234,7 +234,16 @@ export type Database = {
         {
           singleton: boolean;
           maintenance_mode: boolean;
+          read_only_mode: boolean;
+          allow_guest_login: boolean;
+          maintenance_message_ar: string;
+          maintenance_message_en: string;
+          maintenance_message_fr: string;
+          maintenance_ends_at: string | null;
+          max_concurrent_users: number;
           announcement_text: string;
+          announcement_type: "info" | "warning" | "urgent";
+          announcement_expires_at: string | null;
           max_messages_per_minute: number;
           matchmaking_cooldown_seconds: number;
           matchmaking_fallback_delay_seconds: number;
@@ -245,7 +254,16 @@ export type Database = {
         {
           singleton?: boolean;
           maintenance_mode?: boolean;
+          read_only_mode?: boolean;
+          allow_guest_login?: boolean;
+          maintenance_message_ar?: string;
+          maintenance_message_en?: string;
+          maintenance_message_fr?: string;
+          maintenance_ends_at?: string | null;
+          max_concurrent_users?: number;
           announcement_text?: string;
+          announcement_type?: "info" | "warning" | "urgent";
+          announcement_expires_at?: string | null;
           max_messages_per_minute?: number;
           matchmaking_cooldown_seconds?: number;
           matchmaking_fallback_delay_seconds?: number;
@@ -374,7 +392,15 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: {
           maintenance_mode: boolean;
+          read_only_mode: boolean;
+          allow_guest_login: boolean;
+          maintenance_message_ar: string;
+          maintenance_message_en: string;
+          maintenance_message_fr: string;
+          maintenance_ends_at: string | null;
           announcement_text: string | null;
+          announcement_type: "info" | "warning" | "urgent";
+          announcement_expires_at: string | null;
         }[];
       };
       admin_get_dashboard_stats: {

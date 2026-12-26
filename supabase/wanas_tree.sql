@@ -95,6 +95,11 @@ declare
   v_cooldown integer;
   v_fallback_delay integer;
   v_allow_fallback boolean;
+  v_maintenance_mode boolean;
+  v_read_only_mode boolean;
+  v_allow_guest_login boolean;
+  v_max_concurrent_users integer;
+  v_concurrent_user_count integer;
   v_queued_at timestamptz;
   v_candidate_queued_at timestamptz;
   v_match_tier text;
@@ -139,15 +144,35 @@ begin
     return;
   end if;
 
-  if exists (
-    select 1
-    from public.system_settings as settings
-    where settings.singleton
-      and settings.maintenance_mode
-  ) then
+  select
+    settings.maintenance_mode,
+    settings.read_only_mode,
+    settings.allow_guest_login,
+    settings.max_concurrent_users
+    into
+      v_maintenance_mode,
+      v_read_only_mode,
+      v_allow_guest_login,
+      v_max_concurrent_users
+  from public.system_settings as settings
+  where settings.singleton;
+
+  if coalesce(v_maintenance_mode, false) then
     raise exception using
       errcode = 'P0001',
       message = 'المطابقة متوقفة مؤقتًا بسبب الصيانة.';
+  end if;
+  if coalesce(v_read_only_mode, false) then
+    raise exception using
+      errcode = 'P0001',
+      message = 'READ_ONLY_MODE';
+  end if;
+  if coalesce(auth.jwt() ->> 'is_anonymous', 'false') = 'true'
+    and not coalesce(v_allow_guest_login, true)
+  then
+    raise exception using
+      errcode = 'P0001',
+      message = 'GUEST_LOGIN_DISABLED';
   end if;
 
   select exists (
@@ -158,6 +183,27 @@ begin
     into v_already_queued;
 
   if not v_already_queued then
+    select count(*)::integer
+      into v_concurrent_user_count
+    from (
+      select queue.user_id
+      from public.waiting_queue as queue
+      union
+      select room.user_one_id
+      from public.chat_rooms as room
+      where room.status = 'active'
+      union
+      select room.user_two_id
+      from public.chat_rooms as room
+      where room.status = 'active'
+    ) as connected_users;
+
+    if v_concurrent_user_count >= coalesce(v_max_concurrent_users, 500) then
+      raise exception using
+        errcode = 'P0001',
+        message = 'MATCH_CAPACITY_REACHED';
+    end if;
+
     select settings.matchmaking_cooldown_seconds
       into v_cooldown
     from public.system_settings as settings

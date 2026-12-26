@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { LocaleProvider } from "@/components/locale-provider";
+import MaintenanceGate from "@/components/maintenance-gate";
 import { ThemeProvider } from "@/components/theme-provider";
 import {
   getDirection,
@@ -20,6 +21,7 @@ import {
   seoAlternates,
 } from "@/lib/seo";
 import { getArticleCoverImage } from "@/lib/article-content";
+import { getMaintenanceStatus } from "@/lib/maintenance-status";
 
 // The server reads the theme cookie before rendering the root HTML.
 export const instant = false;
@@ -111,9 +113,19 @@ export default async function LocaleRootLayout({
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
 
-  const cookieStore = await cookies();
+  const [cookieStore, requestHeaders] = await Promise.all([
+    cookies(),
+    headers(),
+  ]);
   const themeCookie = cookieStore.get(THEME_COOKIE_NAME)?.value;
   const initialTheme = isTheme(themeCookie) ? themeCookie : null;
+  const dashboardBypass =
+    requestHeaders.get("x-wanas-dashboard") === "1";
+  const maintenanceStatus = dashboardBypass
+    ? null
+    : await getMaintenanceStatus();
+  const maintenanceActive = maintenanceStatus?.maintenance_mode === true;
+  const serverHasContent = dashboardBypass || !maintenanceActive;
   const siteUrl = getSiteUrl();
   const localizedHomeUrl = localizedUrl(lang, "/");
   const inLanguage = lang === "ar" ? "ar" : lang === "fr" ? "fr" : "en";
@@ -160,12 +172,24 @@ export default async function LocaleRootLayout({
       className={`${arabicFont.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
-        />
+        {!maintenanceActive && (
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+          />
+        )}
         <ThemeProvider initialTheme={initialTheme}>
-          <LocaleProvider locale={lang}>{children}</LocaleProvider>
+          <LocaleProvider locale={lang}>
+            <MaintenanceGate
+              key={serverHasContent ? "content" : "maintenance"}
+              initialDashboardBypass={dashboardBypass}
+              initialStatus={maintenanceStatus}
+              locale={lang}
+              serverHasContent={serverHasContent}
+            >
+              {serverHasContent ? children : null}
+            </MaintenanceGate>
+          </LocaleProvider>
         </ThemeProvider>
       </body>
     </html>

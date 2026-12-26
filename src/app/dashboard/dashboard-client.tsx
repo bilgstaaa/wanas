@@ -25,6 +25,7 @@ import {
   Radio,
   Search,
   Save,
+  Settings,
   ScrollText,
   Shield,
   Star,
@@ -75,7 +76,16 @@ type AdminPermission = Pick<
 type SystemSettings = Pick<
   Database["public"]["Tables"]["system_settings"]["Row"],
   | "maintenance_mode"
+  | "read_only_mode"
+  | "allow_guest_login"
+  | "maintenance_message_ar"
+  | "maintenance_message_en"
+  | "maintenance_message_fr"
+  | "maintenance_ends_at"
+  | "max_concurrent_users"
   | "announcement_text"
+  | "announcement_type"
+  | "announcement_expires_at"
   | "max_messages_per_minute"
   | "matchmaking_cooldown_seconds"
   | "matchmaking_fallback_delay_seconds"
@@ -112,6 +122,7 @@ type WanasTreePayload =
 type WanasTreeBranch = WanasTreePayload["branches"][number];
 type DashboardTab =
   | "overview"
+  | "system_settings"
   | "admins"
   | "activity"
   | "visitors"
@@ -178,6 +189,8 @@ type MessageCleanupToast = {
 };
 
 const VISITOR_PAGE_SIZE = 30;
+const SYSTEM_SETTINGS_SELECT =
+  "maintenance_mode,read_only_mode,allow_guest_login,maintenance_message_ar,maintenance_message_en,maintenance_message_fr,maintenance_ends_at,max_concurrent_users,announcement_text,announcement_type,announcement_expires_at,max_messages_per_minute,matchmaking_cooldown_seconds,matchmaking_fallback_delay_seconds,allow_any_country_fallback" as const;
 const VISITOR_AGE_RANGES: Exclude<VisitorAgeFilter, "all">[] = [
   "16-21",
   "22-28",
@@ -201,6 +214,21 @@ function isVisitorAgeFilter(value: string): value is VisitorAgeFilter {
 
 function isVisitorSort(value: string): value is VisitorSort {
   return Object.prototype.hasOwnProperty.call(VISITOR_SORT_OPTIONS, value);
+}
+
+function toDateTimeLocalValue(value: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
+}
+
+function fromDateTimeLocalValue(value: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
 function getDashboardErrorDetails(error: unknown) {
@@ -797,7 +825,16 @@ export default function DashboardClient() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState<SystemSettings>({
     maintenance_mode: false,
+    read_only_mode: false,
+    allow_guest_login: true,
+    maintenance_message_ar: "",
+    maintenance_message_en: "",
+    maintenance_message_fr: "",
+    maintenance_ends_at: null,
+    max_concurrent_users: 500,
     announcement_text: "",
+    announcement_type: "info",
+    announcement_expires_at: null,
     max_messages_per_minute: 30,
     matchmaking_cooldown_seconds: 5,
     matchmaking_fallback_delay_seconds: 15,
@@ -1038,6 +1075,9 @@ export default function DashboardClient() {
   const navItems = useMemo(
     () => [
       { id: "overview" as const, label: translateDashboard("نظرة عامة"), icon: LayoutDashboard },
+      ...(canManageSettings
+        ? [{ id: "system_settings" as const, label: translateDashboard("إعدادات النظام"), icon: Settings }]
+        : []),
       ...(canViewChats
         ? [{ id: "chats" as const, label: translateDashboard("المحادثات"), icon: MessageCircle }]
         : []),
@@ -1063,6 +1103,7 @@ export default function DashboardClient() {
     [
       canBanIps,
       canManageAdmins,
+      canManageSettings,
       canSeeAudit,
       canViewVisitorProfiles,
       canViewChats,
@@ -1274,7 +1315,17 @@ export default function DashboardClient() {
           );
         }
       } catch (error) {
-        logUnexpectedDashboardReadError("Could not load chat rooms", error);
+        if (isExpectedDashboardReadError(error)) {
+          const { code, name, status } = getDashboardErrorDetails(error);
+          console.error("Could not load chat rooms", {
+            rpc: "admin_list_chat_rooms",
+            code: code || "unavailable",
+            status: status || "unavailable",
+            error: name || "unknown",
+          });
+        } else {
+          logUnexpectedDashboardReadError("Could not load chat rooms", error);
+        }
         if (requestId === roomsRequestRef.current) {
           setMessage("تعذّر تحميل المحادثات.");
           setMessageIsError(true);
@@ -1895,16 +1946,19 @@ export default function DashboardClient() {
   }, [activeTab, admin, refreshRevision]);
 
   useEffect(() => {
-    if (!admin) return;
+    if (
+      !admin ||
+      (activeTab !== "overview" && activeTab !== "system_settings")
+    ) {
+      return;
+    }
 
     let active = true;
 
     async function loadSettings() {
       const { data, error } = await getSupabaseClient()
         .from("system_settings")
-        .select(
-          "maintenance_mode,announcement_text,max_messages_per_minute,matchmaking_cooldown_seconds,matchmaking_fallback_delay_seconds,allow_any_country_fallback",
-        )
+        .select(SYSTEM_SETTINGS_SELECT)
         .eq("singleton", true)
         .maybeSingle();
 
@@ -1934,7 +1988,7 @@ export default function DashboardClient() {
     return () => {
       active = false;
     };
-  }, [admin, canManageSettings, refreshRevision]);
+  }, [activeTab, admin, canManageSettings, refreshRevision]);
 
   useEffect(() => {
     dashboardContextRef.current = {
@@ -2033,9 +2087,7 @@ export default function DashboardClient() {
           void refreshStats();
           void getSupabaseClient()
             .from("system_settings")
-              .select(
-                "maintenance_mode,announcement_text,max_messages_per_minute,matchmaking_cooldown_seconds,matchmaking_fallback_delay_seconds,allow_any_country_fallback",
-              )
+              .select(SYSTEM_SETTINGS_SELECT)
             .eq("singleton", true)
             .maybeSingle()
             .then(({ data, error }) => {
@@ -2050,9 +2102,10 @@ export default function DashboardClient() {
               }
               if (!data) return;
               setSettings(data);
+              setRuntimeMaintenanceMode(data.maintenance_mode);
               if (!settingsDirtyRef.current) setSettingsDraft(data);
-              if (dashboardContextRef.current.activeTab === "overview") {
-                void loadBlockedTerms();
+              if (dashboardContextRef.current.activeTab === "system_settings") {
+                setRefreshRevision((revision) => revision + 1);
               }
             });
           }),
@@ -2295,7 +2348,7 @@ export default function DashboardClient() {
   ]);
 
   useEffect(() => {
-    if (!admin || !canManageSettings || activeTab !== "overview") return;
+    if (!admin || !canManageSettings || activeTab !== "system_settings") return;
     const requestId = ++termsRequestRef.current;
     let active = true;
 
@@ -2663,24 +2716,30 @@ export default function DashboardClient() {
         .from("system_settings")
         .update(settingsDraft)
         .eq("singleton", true)
-        .select(
-          "maintenance_mode,announcement_text,max_messages_per_minute,matchmaking_cooldown_seconds,matchmaking_fallback_delay_seconds,allow_any_country_fallback",
-        )
+        .select(SYSTEM_SETTINGS_SELECT)
         .single();
       if (error) throw error;
       setSettings(data);
       setSettingsDraft(data);
       setRuntimeMaintenanceMode(data.maintenance_mode);
       settingsDirtyRef.current = false;
-      setMessage(
-        settingsDraft.maintenance_mode
-          ? "تم حفظ الإعدادات؛ المطابقة متوقفة الآن."
-          : "تم حفظ الإعدادات؛ المطابقة متاحة الآن.",
-      );
+      setMessage("تم حفظ إعدادات النظام.");
       setMessageIsError(false);
     } catch (error) {
-      console.error("Could not save system settings", error);
-      setMessage("تعذّر حفظ إعدادات النظام.");
+      const { code, message, details, hint } = getDashboardErrorDetails(error);
+      console.error("Could not save system settings", {
+        code: code || undefined,
+        message: message || undefined,
+        details: details || undefined,
+        hint: hint || undefined,
+      });
+      setMessage(
+        code === "42501"
+          ? "صلاحية إدارة إعدادات النظام مرفوضة. تحقّق من صلاحية المشرف."
+          : ["PGRST204", "42703"].includes(code)
+            ? "حقول إعدادات النظام غير مهيّأة. طبّق ملفات إعدادات قاعدة البيانات ثم أعد المحاولة."
+            : "تعذّر حفظ إعدادات النظام. راجع Console لمزيد من التفاصيل.",
+      );
       setMessageIsError(true);
     } finally {
       setSettingsSaving(false);
@@ -3314,8 +3373,11 @@ export default function DashboardClient() {
     if (tab === "wanasTree" && !treeLoadedRef.current) {
       setWanasTreeLoading(true);
     }
-    if (tab === "overview" && canManageSettings) setTermsLoading(true);
-    if (tab === "overview" && canManageSettings) setBlockedTermsLoading(true);
+    if (tab === "system_settings" && canManageSettings) {
+      setSettingsLoading(true);
+      setTermsLoading(true);
+      setBlockedTermsLoading(true);
+    }
     if (tab === "overview") setAnalyticsLoading(true);
     setActiveTab(tab);
     setMessage("");
@@ -3384,7 +3446,7 @@ export default function DashboardClient() {
     if (activeTab === "bans") setBannedIpsLoading(true);
     if (activeTab === "visitors") setVisitorProfilesLoading(true);
     if (activeTab === "wanasTree") setWanasTreeLoading(true);
-    if (activeTab === "overview" && canManageSettings) {
+    if (activeTab === "system_settings" && canManageSettings) {
       setSettingsLoading(true);
       setTermsLoading(true);
       setBlockedTermsLoading(true);
@@ -4093,19 +4155,21 @@ export default function DashboardClient() {
           </div>
         )}
 
-        {activeTab === "overview" && (
+        {(activeTab === "overview" || activeTab === "system_settings") && (
           <>
-            <div className={styles.sectionIntro}>
-              <h2>{translateDashboard("ملخص المنصة")}</h2>
-              <p>{translateDashboard("إحصاءات مباشرة وفق صلاحيات حسابك الإدارية.")}</p>
-            </div>
+            {activeTab === "overview" && (
+              <>
+                <div className={styles.sectionIntro}>
+                  <h2>{translateDashboard("ملخص المنصة")}</h2>
+                  <p>{translateDashboard("إحصاءات مباشرة وفق صلاحيات حسابك الإدارية.")}</p>
+                </div>
 
-            {statsLoading && (
-              <div className={styles.loadingCard} role="status">
-                <LoaderCircle className={styles.spinner} size={18} />
-                <span>{translateDashboard("جارٍ تحميل الإحصاءات…")}</span>
-              </div>
-            )}
+                {statsLoading && (
+                  <div className={styles.loadingCard} role="status">
+                    <LoaderCircle className={styles.spinner} size={18} />
+                    <span>{translateDashboard("جارٍ تحميل الإحصاءات…")}</span>
+                  </div>
+                )}
 
             {!statsLoading && visibleStats.length > 0 && (
               <div className={styles.statsGrid}>
@@ -4253,24 +4317,36 @@ export default function DashboardClient() {
               </section>
             )}
 
+              </>
+            )}
+
+            {activeTab === "system_settings" && (
+              <>
+                <div className={styles.sectionIntro}>
+                  <h2>{translateDashboard("إعدادات النظام")}</h2>
+                  <p>{translateDashboard("تحكّم في إتاحة وَنَس والمطابقة والتنبيهات وأدوات الصيانة.")}</p>
+                </div>
+
             {admin.role === "super_admin" || admin.can_manage_settings ? (
               <section className={styles.panel} aria-labelledby="settings-heading">
                 <div className={styles.panelHeader}>
                   <div>
                     <h3 id="settings-heading">{translateDashboard("إعدادات النظام")}</h3>
-                    <p>{translateDashboard("رسالة عامة للزوار والتحكم في إيقاف المطابقة.")}</p>
+                    <p>{translateDashboard("إدارة سياسات الصيانة والمطابقة والتنبيهات.")}</p>
                   </div>
                   <span
                     className={`${styles.settingsState} ${
-                      runtimeMaintenanceMode
+                      runtimeMaintenanceMode || settings?.read_only_mode
                         ? styles.settingsStatePaused
-                        : runtimeMaintenanceMode === false
+                        : runtimeMaintenanceMode === false && settings
                           ? styles.settingsStateRunning
                           : styles.realtimeConnecting
                     }`}
                   >
-                    {runtimeMaintenanceMode === null
-                      ? translateDashboard("جارٍ التحقق من حالة المطابقة")
+                    {settings?.read_only_mode
+                      ? translateDashboard("وضع القراءة فقط")
+                      : runtimeMaintenanceMode === null
+                        ? translateDashboard("جارٍ التحقق من حالة المطابقة")
                       : runtimeMaintenanceMode
                         ? translateDashboard("المطابقة متوقفة")
                         : translateDashboard("المطابقة تعمل")}
@@ -4284,160 +4360,336 @@ export default function DashboardClient() {
                   </div>
                 ) : settings ? (
                   <form className={styles.settingsForm} onSubmit={saveSettings}>
-                    <label className={styles.settingToggle}>
-                      <input
-                        type="checkbox"
-                        checked={
-                          pendingMaintenanceMode ?? settingsDraft.maintenance_mode
-                        }
-                        onChange={(event) => {
-                          const nextMode = event.target.checked;
-                          setPendingMaintenanceMode(
-                            nextMode === settingsDraft.maintenance_mode
-                              ? null
-                              : nextMode,
-                          );
-                        }}
-                      />
-                      <span>
-                        <strong>{translateDashboard("وضع الصيانة وإيقاف المطابقة")}</strong>
-                        <small>
-                          {translateDashboard("عند التفعيل، تمنع قاعدة البيانات إنشاء طلبات مطابقة جديدة.")}</small>
-                      </span>
-                    </label>
+                    <section className={styles.settingsCard} aria-labelledby="maintenance-settings-heading">
+                      <div className={styles.settingsCardHeading}>
+                        <h4 id="maintenance-settings-heading">
+                          {translateDashboard("وضع الصيانة والتحكم في الوصول")}
+                        </h4>
+                        <p>{translateDashboard("تحكّم في إتاحة إنشاء المحادثات ودخول الزوار.")}</p>
+                      </div>
+                      <div className={styles.settingsToggles}>
+                        <label className={styles.settingToggle}>
+                          <input
+                            type="checkbox"
+                            checked={pendingMaintenanceMode ?? settingsDraft.maintenance_mode}
+                            onChange={(event) => {
+                              const nextMode = event.target.checked;
+                              setPendingMaintenanceMode(
+                                nextMode === settingsDraft.maintenance_mode ? null : nextMode,
+                              );
+                            }}
+                          />
+                          <span>
+                            <strong>{translateDashboard("وضع الصيانة")}</strong>
+                            <small>{translateDashboard("يوقف المطابقة الجديدة ويفرغ الطابور.")}</small>
+                          </span>
+                        </label>
+                        <label className={styles.settingToggle}>
+                          <input
+                            type="checkbox"
+                            checked={settingsDraft.read_only_mode}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                read_only_mode: event.target.checked,
+                              }));
+                            }}
+                          />
+                          <span>
+                            <strong>{translateDashboard("وضع القراءة فقط")}</strong>
+                            <small>{translateDashboard("يمنع بدء محادثات جديدة مع السماح بتصفح الموقع.")}</small>
+                          </span>
+                        </label>
+                        <label className={styles.settingToggle}>
+                          <input
+                            type="checkbox"
+                            checked={settingsDraft.allow_guest_login}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                allow_guest_login: event.target.checked,
+                              }));
+                            }}
+                          />
+                          <span>
+                            <strong>{translateDashboard("السماح بدخول الزوار الجدد")}</strong>
+                            <small>{translateDashboard("عند الإيقاف، لا يمكن للزوار بدء جلسات أو محادثات جديدة.")}</small>
+                          </span>
+                        </label>
+                      </div>
+                      <div className={styles.settingsFieldGrid}>
+                        <label className={styles.field}>
+                          {translateDashboard("رسالة الصيانة بالعربية")}
+                          <textarea
+                            dir="rtl"
+                            value={settingsDraft.maintenance_message_ar}
+                            maxLength={1000}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                maintenance_message_ar: event.target.value,
+                              }));
+                            }}
+                          />
+                        </label>
+                        <label className={styles.field}>
+                          {translateDashboard("رسالة الصيانة بالإنجليزية")}
+                          <textarea
+                            dir="ltr"
+                            value={settingsDraft.maintenance_message_en}
+                            maxLength={1000}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                maintenance_message_en: event.target.value,
+                              }));
+                            }}
+                          />
+                        </label>
+                        <label className={styles.field}>
+                          {translateDashboard("رسالة الصيانة بالفرنسية")}
+                          <textarea
+                            dir="ltr"
+                            value={settingsDraft.maintenance_message_fr}
+                            maxLength={1000}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                maintenance_message_fr: event.target.value,
+                              }));
+                            }}
+                          />
+                        </label>
+                        <label className={styles.field}>
+                          {translateDashboard("وقت انتهاء الصيانة المتوقع")}
+                          <input
+                            type="datetime-local"
+                            value={toDateTimeLocalValue(settingsDraft.maintenance_ends_at)}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                maintenance_ends_at: fromDateTimeLocalValue(event.target.value),
+                              }));
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {pendingMaintenanceMode !== null && (
+                        <div className={styles.settingsConfirmation} role="alert">
+                          <TriangleAlert size={16} />
+                          <span>
+                            {pendingMaintenanceMode
+                              ? translateDashboard("سيؤدي هذا إلى إيقاف المطابقة الجديدة وإفراغ الطابور.")
+                              : translateDashboard("سيؤدي هذا إلى إعادة إتاحة المطابقة للزوار.")}
+                          </span>
+                          <button
+                            className={styles.secondaryButton}
+                            type="button"
+                            onClick={() => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                maintenance_mode: pendingMaintenanceMode,
+                              }));
+                              setPendingMaintenanceMode(null);
+                            }}
+                          >
+                            {translateDashboard("تأكيد التغيير")}
+                          </button>
+                          <button
+                            className={styles.quietButton}
+                            type="button"
+                            onClick={() => setPendingMaintenanceMode(null)}
+                          >
+                            {translateDashboard("إلغاء")}
+                          </button>
+                        </div>
+                      )}
+                    </section>
 
-                    <div className={styles.usageLimitsGrid}>
-                      <label className={styles.field}>
-                        {translateDashboard("الحد الأقصى للرسائل لكل مستخدم في الدقيقة")}<input
-                          type="number"
-                          min={1}
-                          max={300}
-                          step={1}
-                          value={settingsDraft.max_messages_per_minute}
-                          onChange={(event) => {
-                            settingsDirtyRef.current = true;
-                            const value = Number(event.target.value);
-                            setSettingsDraft((current) => ({
-                              ...current,
-                              max_messages_per_minute: Number.isFinite(value)
-                                ? Math.min(300, Math.max(1, Math.trunc(value)))
-                                : current.max_messages_per_minute,
-                            }));
-                          }}
-                          required
-                        />
-                        <small>{translateDashboard("القيمة المسموحة من 1 إلى 300 رسالة.")}</small>
-                      </label>
-                      <label className={styles.field}>
-                        {translateDashboard("الانتظار بين طلبات المطابقة (ثانية)")}<input
-                          type="number"
-                          min={0}
-                          max={3600}
-                          step={1}
-                          value={settingsDraft.matchmaking_cooldown_seconds}
-                          onChange={(event) => {
-                            settingsDirtyRef.current = true;
-                            const value = Number(event.target.value);
-                            setSettingsDraft((current) => ({
-                              ...current,
-                              matchmaking_cooldown_seconds: Number.isFinite(value)
-                                ? Math.min(3600, Math.max(0, Math.trunc(value)))
-                                : current.matchmaking_cooldown_seconds,
-                            }));
-                          }}
-                          required
-                        />
-                        <small>{translateDashboard("القيمة المسموحة من 0 إلى 3600 ثانية.")}</small>
-                      </label>
-                      <label className={styles.field}>
-                        {translateDashboard("مهلة التطابق البديل مع ANY (ثانية)")}<input
-                          type="number"
-                          min={0}
-                          max={3600}
-                          step={1}
-                          value={settingsDraft.matchmaking_fallback_delay_seconds}
-                          onChange={(event) => {
-                            settingsDirtyRef.current = true;
-                            const value = Number(event.target.value);
-                            setSettingsDraft((current) => ({
-                              ...current,
-                              matchmaking_fallback_delay_seconds:
-                                Number.isFinite(value)
+                    <section className={styles.settingsCard} aria-labelledby="matching-settings-heading">
+                      <div className={styles.settingsCardHeading}>
+                        <h4 id="matching-settings-heading">
+                          {translateDashboard("التحكم في المطابقة والضغط")}
+                        </h4>
+                        <p>{translateDashboard("حدّد سعة الطابور والمحادثات النشطة وسلوك المطابقة.")}</p>
+                      </div>
+                      <div className={styles.settingsFieldGrid}>
+                        <label className={styles.field}>
+                          {translateDashboard("الحد الأقصى للمتصلين في الطابور والغرف النشطة")}
+                          <input
+                            type="number"
+                            min={1}
+                            max={100000}
+                            step={1}
+                            value={settingsDraft.max_concurrent_users}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              const value = Number(event.target.value);
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                max_concurrent_users: Number.isFinite(value)
+                                  ? Math.min(100000, Math.max(1, Math.trunc(value)))
+                                  : current.max_concurrent_users,
+                              }));
+                            }}
+                            required
+                          />
+                          <small>{translateDashboard("يُحتسب كل مستخدم مرة واحدة في الطابور أو الغرف النشطة.")}</small>
+                        </label>
+                        <label className={styles.field}>
+                          {translateDashboard("الحد الأقصى للرسائل لكل مستخدم في الدقيقة")}
+                          <input
+                            type="number"
+                            min={1}
+                            max={300}
+                            step={1}
+                            value={settingsDraft.max_messages_per_minute}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              const value = Number(event.target.value);
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                max_messages_per_minute: Number.isFinite(value)
+                                  ? Math.min(300, Math.max(1, Math.trunc(value)))
+                                  : current.max_messages_per_minute,
+                              }));
+                            }}
+                            required
+                          />
+                          <small>{translateDashboard("القيمة المسموحة من 1 إلى 300 رسالة.")}</small>
+                        </label>
+                        <label className={styles.field}>
+                          {translateDashboard("الانتظار بين طلبات المطابقة (ثانية)")}
+                          <input
+                            type="number"
+                            min={0}
+                            max={3600}
+                            step={1}
+                            value={settingsDraft.matchmaking_cooldown_seconds}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              const value = Number(event.target.value);
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                matchmaking_cooldown_seconds: Number.isFinite(value)
+                                  ? Math.min(3600, Math.max(0, Math.trunc(value)))
+                                  : current.matchmaking_cooldown_seconds,
+                              }));
+                            }}
+                            required
+                          />
+                          <small>{translateDashboard("القيمة المسموحة من 0 إلى 3600 ثانية.")}</small>
+                        </label>
+                        <label className={styles.field}>
+                          {translateDashboard("مهلة التطابق البديل مع ANY (ثانية)")}
+                          <input
+                            type="number"
+                            min={0}
+                            max={3600}
+                            step={1}
+                            value={settingsDraft.matchmaking_fallback_delay_seconds}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              const value = Number(event.target.value);
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                matchmaking_fallback_delay_seconds: Number.isFinite(value)
                                   ? Math.min(3600, Math.max(0, Math.trunc(value)))
                                   : current.matchmaking_fallback_delay_seconds,
-                            }));
-                          }}
-                          required
-                        />
-                        <small>
-                          {translateDashboard("لا يبدأ التطابق البديل إلا بعد مرور المهلة على الطرفين.")}</small>
-                      </label>
-                    </div>
-
-                    <label className={styles.matchingToggle}>
-                      <input
-                        type="checkbox"
-                        checked={settingsDraft.allow_any_country_fallback}
-                        onChange={(event) => {
-                          settingsDirtyRef.current = true;
-                          setSettingsDraft((current) => ({
-                            ...current,
-                            allow_any_country_fallback: event.target.checked,
-                          }));
-                        }}
-                      />
-                      <span>
-                        <strong>
-                          {translateDashboard("السماح بالتطابق مع من اختار ANY")}
-                        </strong>
-                        <small>
-                          {translateDashboard("لا يتجاوز هذا الخيار اللغة أو يطابق مستخدمين اختاروا دولًا مختلفة.")}</small>
-                      </span>
-                    </label>
-
-                    <label className={styles.field}>
-                      {translateDashboard("رسالة التنبيه العامة")}<textarea
-                        value={settingsDraft.announcement_text}
-                        maxLength={1000}
-                        onChange={(event) => {
-                          settingsDirtyRef.current = true;
-                          setSettingsDraft((current) => ({
-                            ...current,
-                            announcement_text: event.target.value,
-                          }));
-                        }}
-                      />
-                    </label>
-
-                    {pendingMaintenanceMode !== null && (
-                      <div className={styles.settingsConfirmation} role="alert">
-                        <TriangleAlert size={16} />
-                        <span>
-                          {pendingMaintenanceMode
-                            ? translateDashboard("سيؤدي هذا إلى إيقاف المطابقة الجديدة وإفراغ الطابور.")
-                            : translateDashboard("سيؤدي هذا إلى إعادة إتاحة المطابقة للزوار.")}
-                        </span>
-                        <button
-                          className={styles.secondaryButton}
-                          type="button"
-                          onClick={() => {
+                              }));
+                            }}
+                            required
+                          />
+                          <small>{translateDashboard("لا يبدأ التطابق البديل إلا بعد مرور المهلة على الطرفين.")}</small>
+                        </label>
+                      </div>
+                      <label className={styles.matchingToggle}>
+                        <input
+                          type="checkbox"
+                          checked={settingsDraft.allow_any_country_fallback}
+                          onChange={(event) => {
                             settingsDirtyRef.current = true;
                             setSettingsDraft((current) => ({
                               ...current,
-                              maintenance_mode: pendingMaintenanceMode,
+                              allow_any_country_fallback: event.target.checked,
                             }));
-                            setPendingMaintenanceMode(null);
                           }}
-                        >
-                          {translateDashboard("تأكيد التغيير")}</button>
-                        <button
-                          className={styles.quietButton}
-                          type="button"
-                          onClick={() => setPendingMaintenanceMode(null)}
-                        >
-                          {translateDashboard("إلغاء")}</button>
+                        />
+                        <span>
+                          <strong>{translateDashboard("السماح بالتطابق مع من اختار ANY")}</strong>
+                          <small>{translateDashboard("لا يتجاوز هذا الخيار اللغة أو يطابق مستخدمين اختاروا دولًا مختلفة.")}</small>
+                        </span>
+                      </label>
+                    </section>
+
+                    <section className={styles.settingsCard} aria-labelledby="announcement-settings-heading">
+                      <div className={styles.settingsCardHeading}>
+                        <h4 id="announcement-settings-heading">
+                          {translateDashboard("شريط التنبيهات العامة")}
+                        </h4>
+                        <p>{translateDashboard("انشر تنبيهًا عامًا وحدّد شكله وموعد انتهائه تلقائيًا.")}</p>
                       </div>
-                    )}
+                      <label className={styles.field}>
+                        {translateDashboard("نص التنبيه")}
+                        <textarea
+                          value={settingsDraft.announcement_text}
+                          maxLength={1000}
+                          onChange={(event) => {
+                            settingsDirtyRef.current = true;
+                            setSettingsDraft((current) => ({
+                              ...current,
+                              announcement_text: event.target.value,
+                            }));
+                          }}
+                        />
+                        <small className={styles.characterCount}>
+                          {settingsDraft.announcement_text.length}/1000
+                        </small>
+                      </label>
+                      <div className={styles.settingsFieldGrid}>
+                        <label className={styles.field}>
+                          {translateDashboard("نوع التنبيه")}
+                          <select
+                            value={settingsDraft.announcement_type}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              if (value === "info" || value === "warning" || value === "urgent") {
+                                settingsDirtyRef.current = true;
+                                setSettingsDraft((current) => ({
+                                  ...current,
+                                  announcement_type: value,
+                                }));
+                              }
+                            }}
+                          >
+                            <option value="info">{translateDashboard("معلومات")}</option>
+                            <option value="warning">{translateDashboard("تحذير")}</option>
+                            <option value="urgent">{translateDashboard("عاجل")}</option>
+                          </select>
+                        </label>
+                        <label className={styles.field}>
+                          {translateDashboard("وقت انتهاء التنبيه")}
+                          <input
+                            type="datetime-local"
+                            value={toDateTimeLocalValue(settingsDraft.announcement_expires_at)}
+                            onChange={(event) => {
+                              settingsDirtyRef.current = true;
+                              setSettingsDraft((current) => ({
+                                ...current,
+                                announcement_expires_at: fromDateTimeLocalValue(event.target.value),
+                              }));
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </section>
 
                     <div className={styles.settingsFormActions}>
                       <button
@@ -4450,10 +4702,8 @@ export default function DashboardClient() {
                         ) : (
                           <Save size={17} />
                         )}
-                        {translateDashboard("حفظ الإعدادات")}</button>
-                      <span className={styles.characterCount}>
-                        {settingsDraft.announcement_text.length}/1000
-                      </span>
+                        {translateDashboard("حفظ الإعدادات")}
+                      </button>
                     </div>
                   </form>
                 ) : (
@@ -4461,6 +4711,10 @@ export default function DashboardClient() {
                 )}
               </section>
             ) : null}
+
+            <div className={styles.sectionIntro}>
+              <h3>{translateDashboard("أدوات الصيانة السريعة")}</h3>
+            </div>
 
             {canManageSettings && (
               <section className={styles.panel} aria-labelledby="message-cleanup-heading">
@@ -4711,6 +4965,8 @@ export default function DashboardClient() {
                 )}
               </section>
             )}
+          </>
+        )}
           </>
         )}
 

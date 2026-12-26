@@ -60,6 +60,16 @@ The fallback is enabled by default with a 15-second delay; admins with settings
 permission can change both controls in `/dashboard`.
 If you reapply `supabase/admin_dashboard.sql`, reapply `supabase/wanas_tree.sql`
 after it so the tiered matcher remains the active function.
+The System settings tab also controls maintenance, read-only mode, guest access,
+and a concurrent-user cap. The cap counts unique users in the waiting queue and
+active rooms; database enforcement is installed by the admin and WANAS Tree SQL.
+When maintenance mode is enabled, the localized site routes show a full-screen
+maintenance page with an estimated-time countdown. The localized dashboard,
+API routes, and static assets remain available.
+Deployments that already applied an earlier `admin_dashboard.sql` should run
+`supabase/maintenance_message_fr.sql` once to add the French maintenance message
+and refresh the public runtime-status RPC. New deployments get it from the
+updated admin SQL.
 
 The WANAS Tree tab is limited to admins with chat-view permission and displays
 aggregate counts only. Match-rate and average-wait metrics cover the last 24

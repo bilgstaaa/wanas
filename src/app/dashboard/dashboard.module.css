@@ -1520,6 +1520,41 @@
   gap: 18px;
 }
 
+.settingsCard {
+  display: grid;
+  min-width: 0;
+  gap: 15px;
+  padding: clamp(15px, 2.5vw, 21px);
+  border: 1px solid rgb(23 61 53 / 12%);
+  border-radius: 16px;
+  background: var(--bg-surface);
+}
+
+.settingsCardHeading {
+  display: grid;
+  gap: 5px;
+}
+
+.settingsCardHeading h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.settingsCardHeading p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.settingsToggles,
+.settingsFieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+}
+
 .settingsConfirmation {
   display: flex;
   min-width: 0;

@@ -84,7 +84,20 @@ create index if not exists admin_audit_logs_admin_id_idx
 create table if not exists public.system_settings (
   singleton boolean primary key default true check (singleton),
   maintenance_mode boolean not null default false,
+  read_only_mode boolean not null default false,
+  allow_guest_login boolean not null default true,
+  maintenance_message_ar text not null default '',
+  maintenance_message_en text not null default '',
+  maintenance_message_fr text not null default '',
+  maintenance_ends_at timestamptz,
+  max_concurrent_users integer not null default 500
+    constraint system_settings_max_concurrent_users_check
+      check (max_concurrent_users between 1 and 100000),
   announcement_text text not null default '',
+  announcement_type text not null default 'info'
+    constraint system_settings_announcement_type_check
+      check (announcement_type in ('info', 'warning', 'urgent')),
+  announcement_expires_at timestamptz,
   max_messages_per_minute integer not null default 30
     constraint system_settings_message_rate_check
       check (max_messages_per_minute between 1 and 300),
@@ -99,6 +112,16 @@ alter table public.system_settings
   add column if not exists max_messages_per_minute integer not null default 30;
 alter table public.system_settings
   add column if not exists matchmaking_cooldown_seconds integer not null default 5;
+alter table public.system_settings
+  add column if not exists read_only_mode boolean not null default false,
+  add column if not exists allow_guest_login boolean not null default true,
+  add column if not exists maintenance_message_ar text not null default '',
+  add column if not exists maintenance_message_en text not null default '',
+  add column if not exists maintenance_message_fr text not null default '',
+  add column if not exists maintenance_ends_at timestamptz,
+  add column if not exists max_concurrent_users integer not null default 500,
+  add column if not exists announcement_type text not null default 'info',
+  add column if not exists announcement_expires_at timestamptz;
 
 do $$
 begin
@@ -119,6 +142,24 @@ begin
     alter table public.system_settings
       add constraint system_settings_match_cooldown_check
       check (matchmaking_cooldown_seconds between 0 and 3600);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.system_settings'::regclass
+      and conname = 'system_settings_max_concurrent_users_check'
+  ) then
+    alter table public.system_settings
+      add constraint system_settings_max_concurrent_users_check
+      check (max_concurrent_users between 1 and 100000);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.system_settings'::regclass
+      and conname = 'system_settings_announcement_type_check'
+  ) then
+    alter table public.system_settings
+      add constraint system_settings_announcement_type_check
+      check (announcement_type in ('info', 'warning', 'urgent'));
   end if;
 end;
 $$;
@@ -284,20 +325,51 @@ set search_path = pg_catalog, public
 as $$
   select nullif(settings.announcement_text, '')
   from public.system_settings as settings
-  where settings.singleton;
+  where settings.singleton
+    and (
+      settings.announcement_expires_at is null
+      or settings.announcement_expires_at > now()
+    );
 $$;
 
 revoke all on function public.get_public_announcement() from public, anon, authenticated;
 grant execute on function public.get_public_announcement() to anon, authenticated;
 
-create or replace function public.get_public_runtime_status()
-returns table (maintenance_mode boolean, announcement_text text)
+drop function if exists public.get_public_runtime_status();
+create function public.get_public_runtime_status()
+returns table (
+  maintenance_mode boolean,
+  read_only_mode boolean,
+  allow_guest_login boolean,
+  maintenance_message_ar text,
+  maintenance_message_en text,
+  maintenance_message_fr text,
+  maintenance_ends_at timestamptz,
+  announcement_text text,
+  announcement_type text,
+  announcement_expires_at timestamptz
+)
 language sql
 stable
 security definer
 set search_path = pg_catalog, public
 as $$
-  select settings.maintenance_mode, nullif(settings.announcement_text, '')
+  select
+    settings.maintenance_mode,
+    settings.read_only_mode,
+    settings.allow_guest_login,
+    settings.maintenance_message_ar,
+    settings.maintenance_message_en,
+    settings.maintenance_message_fr,
+    settings.maintenance_ends_at,
+    case
+      when settings.announcement_expires_at is null
+        or settings.announcement_expires_at > now()
+      then nullif(settings.announcement_text, '')
+      else null
+    end,
+    settings.announcement_type,
+    settings.announcement_expires_at
   from public.system_settings as settings
   where settings.singleton;
 $$;
@@ -351,7 +423,16 @@ grant select, update (maintenance_mode, announcement_text)
   on public.system_settings to authenticated;
 grant update (
   maintenance_mode,
+  read_only_mode,
+  allow_guest_login,
+  maintenance_message_ar,
+  maintenance_message_en,
+  maintenance_message_fr,
+  maintenance_ends_at,
+  max_concurrent_users,
   announcement_text,
+  announcement_type,
+  announcement_expires_at,
   max_messages_per_minute,
   matchmaking_cooldown_seconds
 ) on public.system_settings to authenticated;
@@ -763,7 +844,9 @@ security definer
 set search_path = pg_catalog, public
 as $$
 begin
-  if new.maintenance_mode and not old.maintenance_mode then
+  if (new.maintenance_mode and not old.maintenance_mode)
+    or (new.read_only_mode and not old.read_only_mode)
+  then
     delete from public.waiting_queue;
   end if;
   return new;
@@ -772,7 +855,7 @@ $$;
 
 drop trigger if exists clear_queue_for_maintenance on public.system_settings;
 create trigger clear_queue_for_maintenance
-  after update of maintenance_mode on public.system_settings
+  after update of maintenance_mode, read_only_mode on public.system_settings
   for each row execute function public.clear_queue_for_maintenance();
 
 create or replace function public.set_blocked_content_term_admin()
@@ -1007,6 +1090,11 @@ declare
   v_already_queued boolean;
   v_last_request_at timestamptz;
   v_cooldown integer;
+  v_maintenance_mode boolean;
+  v_read_only_mode boolean;
+  v_allow_guest_login boolean;
+  v_max_concurrent_users integer;
+  v_concurrent_user_count integer;
 begin
   if v_user_id is null then
     raise exception using
@@ -1043,15 +1131,35 @@ begin
     return;
   end if;
 
-  if exists (
-    select 1
-    from public.system_settings as settings
-    where settings.singleton
-      and settings.maintenance_mode
-  ) then
+  select
+    settings.maintenance_mode,
+    settings.read_only_mode,
+    settings.allow_guest_login,
+    settings.max_concurrent_users
+    into
+      v_maintenance_mode,
+      v_read_only_mode,
+      v_allow_guest_login,
+      v_max_concurrent_users
+  from public.system_settings as settings
+  where settings.singleton;
+
+  if coalesce(v_maintenance_mode, false) then
     raise exception using
       errcode = 'P0001',
       message = 'المطابقة متوقفة مؤقتًا بسبب الصيانة.';
+  end if;
+  if coalesce(v_read_only_mode, false) then
+    raise exception using
+      errcode = 'P0001',
+      message = 'READ_ONLY_MODE';
+  end if;
+  if coalesce(auth.jwt() ->> 'is_anonymous', 'false') = 'true'
+    and not coalesce(v_allow_guest_login, true)
+  then
+    raise exception using
+      errcode = 'P0001',
+      message = 'GUEST_LOGIN_DISABLED';
   end if;
 
   select exists (
@@ -1062,6 +1170,27 @@ begin
     into v_already_queued;
 
   if not v_already_queued then
+    select count(*)::integer
+      into v_concurrent_user_count
+    from (
+      select queue.user_id
+      from public.waiting_queue as queue
+      union
+      select room.user_one_id
+      from public.chat_rooms as room
+      where room.status = 'active'
+      union
+      select room.user_two_id
+      from public.chat_rooms as room
+      where room.status = 'active'
+    ) as connected_users;
+
+    if v_concurrent_user_count >= coalesce(v_max_concurrent_users, 500) then
+      raise exception using
+        errcode = 'P0001',
+        message = 'MATCH_CAPACITY_REACHED';
+    end if;
+
     select settings.matchmaking_cooldown_seconds
       into v_cooldown
     from public.system_settings as settings
@@ -1730,6 +1859,7 @@ returns table (
   status text,
   created_at timestamptz,
   ended_at timestamptz,
+  expires_at timestamptz,
   has_reports boolean,
   has_flagged_words boolean
 )
@@ -1767,6 +1897,7 @@ begin
     room.status,
     room.created_at,
     room.ended_at,
+    room.expires_at,
     exists (
       select 1
       from public.reports as report
@@ -1778,9 +1909,11 @@ begin
       join public.moderation_terms as term
         on position(lower(term.term) in lower(message.body)) > 0
       where message.room_id = room.id
+        and message.expires_at > now()
     )
   from public.chat_rooms as room
-  where (v_status = 'all' or room.status = v_status)
+  where room.expires_at > now()
+    and (v_status = 'all' or room.status = v_status)
     and (v_search is null or room.id::text ilike '%' || v_search || '%')
   order by room.created_at desc
   limit 500;

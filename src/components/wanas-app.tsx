@@ -27,6 +27,7 @@ import {
   Heart,
   Languages,
   LoaderCircle,
+  LockKeyhole,
   MapPin,
   Megaphone,
   MessageCircle,
@@ -1049,7 +1050,15 @@ function WanasExperience({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcementText, setAnnouncementText] = useState("");
+  const [announcementType, setAnnouncementType] = useState<
+    "info" | "warning" | "urgent"
+  >("info");
+  const [announcementExpiresAt, setAnnouncementExpiresAt] = useState<
+    string | null
+  >(null);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [readOnlyMode, setReadOnlyMode] = useState(false);
+  const [allowGuestLogin, setAllowGuestLogin] = useState(true);
   const [userWarnings, setUserWarnings] = useState<UserWarning[]>([]);
   const [acknowledgingWarningId, setAcknowledgingWarningId] = useState<
     string | null
@@ -1572,12 +1581,20 @@ function WanasExperience({
         if (!cancelled) {
           setAnnouncementText(fallback.data?.trim() ?? "");
           setMaintenanceMode(false);
+          setReadOnlyMode(false);
+          setAllowGuestLogin(true);
+          setAnnouncementType("info");
+          setAnnouncementExpiresAt(null);
         }
       } else {
         const status = data[0];
         if (!cancelled && status) {
           setAnnouncementText(status.announcement_text?.trim() ?? "");
           setMaintenanceMode(status.maintenance_mode);
+          setReadOnlyMode(status.read_only_mode);
+          setAllowGuestLogin(status.allow_guest_login);
+          setAnnouncementType(status.announcement_type);
+          setAnnouncementExpiresAt(status.announcement_expires_at);
         }
       }
     }
@@ -1607,6 +1624,30 @@ function WanasExperience({
       document.removeEventListener("visibilitychange", refreshVisibleStatus);
     };
   }, [configured]);
+
+  useEffect(() => {
+    if (!announcementText || !announcementExpiresAt) return;
+    const expiresAt = Date.parse(announcementExpiresAt);
+    if (!Number.isFinite(expiresAt)) return;
+
+    let timer: number | undefined;
+    const expireAnnouncement = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining <= 0) {
+        setAnnouncementText("");
+        return;
+      }
+      timer = window.setTimeout(
+        expireAnnouncement,
+        Math.min(remaining, 2_147_000_000),
+      );
+    };
+
+    expireAnnouncement();
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [announcementExpiresAt, announcementText]);
 
   useEffect(() => {
     if (!configured || !currentUserId) return;
@@ -1770,12 +1811,18 @@ function WanasExperience({
         console.error("Stranger matching failed", error);
         const detail = getErrorMessage(error, t);
         setErrorMessage(
-          detail.includes("RATE_LIMIT_MATCH")
-            ? t("انتظر قليلًا قبل بدء بحث جديد.")
-            : detail.includes("maintenance") ||
-                detail.includes("المطابقة متوقفة مؤقتًا بسبب الصيانة")
-              ? t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة.")
-              : t("تعذّر البحث عن شريك. تحقّق من اتصال المنصة بقاعدة البيانات. {detail}").replace("{detail}", t(detail)),
+          detail.includes("READ_ONLY_MODE")
+            ? t("وضع القراءة فقط مفعل؛ لا يمكن بدء محادثات جديدة.")
+            : detail.includes("GUEST_LOGIN_DISABLED")
+              ? t("بدء جلسات الضيوف متوقف حاليًا.")
+              : detail.includes("MATCH_CAPACITY_REACHED")
+                ? t("بلغت المنصة الحد الأقصى للمستخدمين النشطين. حاول مجددًا لاحقًا.")
+                : detail.includes("RATE_LIMIT_MATCH")
+                  ? t("انتظر قليلًا قبل بدء بحث جديد.")
+                  : detail.includes("maintenance") ||
+                      detail.includes("المطابقة متوقفة مؤقتًا بسبب الصيانة")
+                    ? t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة.")
+                    : t("تعذّر البحث عن شريك. تحقّق من اتصال المنصة بقاعدة البيانات. {detail}").replace("{detail}", t(detail)),
         );
         setView("lobby");
       }
@@ -2260,6 +2307,10 @@ function WanasExperience({
       setErrorMessage(t("يجب تعيين يوزر جديد قبل بدء محادثة أخرى."));
       return;
     }
+    if (readOnlyMode) {
+      setErrorMessage(t("وضع القراءة فقط مفعل؛ لا يمكن بدء محادثات جديدة."));
+      return;
+    }
     if (maintenanceMode) {
       setErrorMessage(t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة."));
       return;
@@ -2281,6 +2332,9 @@ function WanasExperience({
       let currentUserId = session?.user.id;
       let accessToken = session?.access_token;
       if (!currentUserId) {
+        if (!allowGuestLogin) {
+          throw new Error(t("بدء جلسات الضيوف متوقف حاليًا."));
+        }
         creatingGuestSession = true;
         const { data, error } = await client.auth.signInAnonymously();
         if (error) throw error;
@@ -2349,11 +2403,16 @@ function WanasExperience({
       setView("searching");
     } catch (error) {
       console.error("Could not start matchmaking", error);
-      setErrorMessage(
-        creatingGuestSession
-          ? t("تعذّر بدء جلسة الضيف. تحقّق من إعداد جلسات الضيوف لدى المنصة. {detail}").replace("{detail}", t(getErrorMessage(error, t)))
-          : t("تعذّر بدء البحث. {detail}").replace("{detail}", t(getErrorMessage(error, t))),
-      );
+      const detail = getErrorMessage(error, t);
+      if (detail.includes("بدء جلسات الضيوف متوقف حاليًا")) {
+        setErrorMessage(detail);
+      } else {
+        setErrorMessage(
+          creatingGuestSession
+            ? t("تعذّر بدء جلسة الضيف. تحقّق من إعداد جلسات الضيوف لدى المنصة. {detail}").replace("{detail}", t(detail))
+            : t("تعذّر بدء البحث. {detail}").replace("{detail}", t(detail)),
+        );
+      }
     } finally {
       setStarting(false);
     }
@@ -2362,9 +2421,11 @@ function WanasExperience({
     cancellingSearch,
     configured,
     beginSearchExperience,
+    allowGuestLogin,
     locale,
     linkVisitorProfile,
     maintenanceMode,
+    readOnlyMode,
     onboardingProfile,
     setPeerPassportError,
     setPeerPassportLoading,
@@ -2447,6 +2508,10 @@ function WanasExperience({
 
   const moveToNext = async () => {
     if (!room || roomAction || endingChat) return;
+    if (readOnlyMode) {
+      setErrorMessage(t("وضع القراءة فقط مفعل؛ لا يمكن بدء محادثات جديدة."));
+      return;
+    }
     if (maintenanceMode) {
       setErrorMessage(t("المطابقة متوقفة مؤقتًا بسبب أعمال الصيانة."));
       return;
@@ -3289,20 +3354,26 @@ function WanasExperience({
         </div>
       </header>
 
-      {maintenanceMode && (
-        <aside className={styles.maintenanceBanner} role="alert">
-          <TriangleAlert size={18} aria-hidden="true" />
-          <div>
-            <strong>{t("المطابقة متوقفة مؤقتًا")}</strong>
-            <p>{t("نعمل على تحسين الخدمة. يمكنك العودة لاحقًا.")}</p>
-          </div>
+      {readOnlyMode && (
+        <aside className={styles.readOnlyBanner} role="status">
+          <LockKeyhole size={18} aria-hidden="true" />
+          <p>{t("الموقع في وضع القراءة فقط؛ لا يمكن بدء محادثات جديدة.")}</p>
         </aside>
       )}
 
       {announcementText && (
-        <aside className={styles.announcementBanner} role="status">
+        <aside
+          className={`${styles.announcementBanner} ${
+            announcementType === "urgent"
+              ? styles.announcementBannerUrgent
+              : announcementType === "warning"
+                ? styles.announcementBannerWarning
+                : ""
+          }`}
+          role={announcementType === "urgent" ? "alert" : "status"}
+        >
           <Megaphone size={18} aria-hidden="true" />
-          <p>{t(announcementText)}</p>
+          <p>{announcementText}</p>
         </aside>
       )}
 
@@ -4042,7 +4113,8 @@ function WanasExperience({
                       booting ||
                       starting ||
                       cancellingSearch ||
-                      maintenanceMode
+                      maintenanceMode ||
+                      readOnlyMode
                     }
                   >
                     {starting ? (

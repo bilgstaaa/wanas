@@ -294,6 +294,26 @@
   overflow-wrap: anywhere;
 }
 
+.announcementBannerWarning {
+  border-color: rgb(169 135 78 / 55%);
+  background: #fff8e9;
+  color: #705426;
+}
+
+.announcementBannerUrgent {
+  border-color: rgb(162 67 52 / 50%);
+  background: #853d31;
+  color: #fff8f5;
+}
+
+.announcementBannerWarning svg {
+  color: #a9874e;
+}
+
+.announcementBannerUrgent svg {
+  color: #ffe1d6;
+}
+
 .usernameRevokedBanner {
   display: flex;
   width: min(1120px, calc(100% - 32px));
@@ -380,7 +400,7 @@
   background: rgb(226 197 141 / 18%);
 }
 
-.maintenanceBanner,
+.readOnlyBanner,
 .warningBanner {
   display: flex;
   width: min(1120px, calc(100% - 32px));
@@ -397,21 +417,20 @@
   line-height: 1.75;
 }
 
-.maintenanceBanner > svg,
+.readOnlyBanner > svg,
 .warningBanner > svg {
   flex: 0 0 auto;
   margin-top: 2px;
   color: #a9874e;
 }
 
-.maintenanceBanner > div,
 .warningCopy {
   display: grid;
   min-width: 0;
   gap: 3px;
 }
 
-.maintenanceBanner p,
+.readOnlyBanner p,
 .warningCopy p {
   min-width: 0;
   margin: 0;
@@ -5292,11 +5311,6 @@
 }
 
 @media (max-width: 767px) {
-  .maintenanceBanner {
-    width: calc(100% - 32px);
-    flex-wrap: wrap;
-  }
-
   .warningCopy {
     flex: 1 1 calc(100% - 38px);
   }
@@ -5558,7 +5572,7 @@
 }
 
 :global(html[data-theme="dark"]) .appShell :is(.lobbyMain, .chatMain) :is(
-    .maintenanceBanner,
+    .readOnlyBanner,
     .configNotice,
     .searchSafety,
     .starterFeedback,
@@ -5580,7 +5594,7 @@
 }
 
 :global(html[data-theme="dark"]) .appShell .openingDraftLabel svg,
-:global(html[data-theme="dark"]) .appShell .maintenanceBanner > svg,
+:global(html[data-theme="dark"]) .appShell .readOnlyBanner > svg,
 :global(html[data-theme="dark"]) .appShell .configNotice > svg,
 :global(html[data-theme="dark"]) .appShell .searchSafety svg {
   color: var(--warning);

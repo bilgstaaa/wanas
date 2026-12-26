@@ -43,6 +43,10 @@ export function proxy(request: NextRequest) {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.delete("x-wanas-country");
     requestHeaders.set("x-wanas-locale", firstSegment);
+    requestHeaders.set(
+      "x-wanas-dashboard",
+      segments[1] === "dashboard" ? "1" : "0",
+    );
     const detectedCountry =
       matchCountryFromCode(request.headers.get("x-vercel-ip-country")) ??
       matchCountryFromCode(request.headers.get("cf-ipcountry")) ??

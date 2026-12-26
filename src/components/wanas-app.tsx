@@ -27,6 +27,7 @@ import {
   Heart,
   Languages,
   LoaderCircle,
+  Mail,
   MapPin,
   Megaphone,
   MessageCircle,
@@ -4157,6 +4158,16 @@ function WanasExperience({
                 <a href={path("/community-guidelines")}>{t("إرشادات المجتمع")}</a>
                 <a href={path("/safety")}>{t("دليل الأمان")}</a>
                 <a href={path("/about")}>{t("عن وَنَس")}</a>
+                <div className={styles.footerSupport}>
+                  <strong>{t("الدعم")}</strong>
+                  <a
+                    className={styles.footerSupportEmail}
+                    href="mailto:support@wanas.2bd.net"
+                  >
+                    <Mail size={12} aria-hidden="true" />
+                    <span>support@wanas.2bd.net</span>
+                  </a>
+                </div>
               </nav>
             </div>
 

@@ -197,6 +197,12 @@
   margin-top: 2px;
 }
 
+.loginNotice {
+  border-color: rgb(35 100 73 / 20%);
+  background: #edf4ee;
+  color: #236449;
+}
+
 .form {
   display: grid;
   gap: 16px;
@@ -319,6 +325,47 @@
 
 .loginSubmit:hover:not(:disabled) {
   box-shadow: 0 12px 24px rgb(23 61 53 / 21%);
+}
+
+.otpInput {
+  min-height: 58px;
+  letter-spacing: 0.42em;
+  text-align: center !important;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.otpResendButton,
+.otpBackButton {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #68766e;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+  transition: color 150ms ease;
+}
+
+.otpResendButton:hover:not(:disabled),
+.otpBackButton:hover:not(:disabled) {
+  color: #173d35;
+}
+
+.otpResendButton:disabled,
+.otpBackButton:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.otpBackButton svg {
+  transform: rotate(180deg);
 }
 
 .loginHomeLink {

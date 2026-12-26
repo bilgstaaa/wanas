@@ -713,6 +713,10 @@ export default function DashboardClient() {
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
+  const [twoFactorChallengeId, setTwoFactorChallengeId] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpResendSeconds, setOtpResendSeconds] = useState(0);
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(true);
   const [messageCleanupToast, setMessageCleanupToast] =
@@ -2098,27 +2102,151 @@ export default function DashboardClient() {
     event.preventDefault();
     setLoginBusy(true);
     setMessage("");
-    setMessageIsError(true);
 
     try {
-      const { data, error } = await getSupabaseClient().auth.signInWithPassword({
-        email: loginEmail.trim(),
-        password: loginPassword,
+      const response = await fetch("/api/dashboard/2fa/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: loginEmail.trim(),
+          password: loginPassword,
+        }),
       });
-      if (error) throw error;
-      if (!data.user) {
-        throw new Error(translateDashboard("تعذّر التحقق من حساب المستخدم."));
+      const data = (await response.json()) as {
+        challengeId?: string;
+        resendAvailableIn?: number;
+        error?: string;
+      };
+      if (!response.ok || !data.challengeId) {
+        throw new Error(
+          data.error || "تعذّر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.",
+        );
       }
-      if (await verifyAdmin(data.user.id)) {
-        setLoginPassword("");
-      }
+      setTwoFactorChallengeId(data.challengeId);
+      setOtpCode("");
+      setOtpResendSeconds(data.resendAvailableIn ?? 60);
+      setMessage("");
+      setLoginPassword("");
+      setMessageIsError(false);
     } catch (error) {
       console.error("Dashboard sign-in failed", error);
-      setMessage("تعذّر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.");
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "تعذّر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.",
+      );
       setMessageIsError(true);
     } finally {
       setLoginBusy(false);
     }
+  };
+
+  useEffect(() => {
+    if (otpResendSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setOtpResendSeconds((seconds) =>
+        seconds <= 1 ? 0 : seconds - 1,
+      );
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpResendSeconds]);
+
+  const handleOtpVerify = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!/^\d{6}$/.test(otpCode)) {
+      setMessage("رمز التحقق يجب أن يتكون من 6 أرقام.");
+      setMessageIsError(true);
+      return;
+    }
+
+    setOtpBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/dashboard/2fa/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          challengeId: twoFactorChallengeId,
+          otp: otpCode,
+        }),
+      });
+      const data = (await response.json()) as {
+        accessToken?: string;
+        refreshToken?: string;
+        error?: string;
+      };
+      if (
+        !response.ok ||
+        !data.accessToken ||
+        !data.refreshToken
+      ) {
+        throw new Error(data.error || "رمز التحقق غير صحيح.");
+      }
+
+      const client = getSupabaseClient();
+      const { data: sessionData, error: sessionError } =
+        await client.auth.setSession({
+          access_token: data.accessToken,
+          refresh_token: data.refreshToken,
+        });
+      if (sessionError || !sessionData.user) {
+        throw new Error("تعذّر فتح جلسة لوحة الإدارة.");
+      }
+      await verifyAdmin(sessionData.user.id);
+      setTwoFactorChallengeId("");
+      setOtpCode("");
+    } catch (error) {
+      console.error("Dashboard 2FA verification failed", error);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "تعذّر التحقق من رمز الدخول.",
+      );
+      setMessageIsError(true);
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleOtpResend = async () => {
+    if (otpResendSeconds > 0 || !twoFactorChallengeId) return;
+    setOtpBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/dashboard/2fa/resend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challengeId: twoFactorChallengeId }),
+      });
+      const data = (await response.json()) as {
+        resendAvailableIn?: number;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "تعذّر إعادة إرسال رمز التحقق.");
+      }
+      setOtpCode("");
+      setOtpResendSeconds(data.resendAvailableIn ?? 60);
+      setMessage("تم إرسال رمز تحقق جديد إلى بريدك.");
+      setMessageIsError(false);
+    } catch (error) {
+      console.error("Dashboard 2FA resend failed", error);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "تعذّر إعادة إرسال رمز التحقق.",
+      );
+      setMessageIsError(true);
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleOtpBack = () => {
+    setTwoFactorChallengeId("");
+    setOtpCode("");
+    setOtpResendSeconds(0);
+    setMessage("");
   };
 
   const handleSignOut = async () => {
@@ -2135,6 +2263,9 @@ export default function DashboardClient() {
       setWanasTreeLoading(true);
       setWanasTreeError(null);
       setLoginPassword("");
+      setTwoFactorChallengeId("");
+      setOtpCode("");
+      setOtpResendSeconds(0);
     } catch (error) {
       console.error("Dashboard sign-out failed", error);
       setMessage("تعذّر تسجيل الخروج. حاول مجددًا.");
@@ -2958,13 +3089,31 @@ export default function DashboardClient() {
             <p className={styles.eyebrow}>
               <LockKeyhole size={15} />
               {translateDashboard("منطقة إدارية محمية")}</p>
-            <h1 id="dashboard-login-title">{translateDashboard("مرحبًا بعودتك")}</h1>
+            <h1 id="dashboard-login-title">
+              {translateDashboard(twoFactorChallengeId ? "تحقق بخطوتين" : "مرحبًا بعودتك")}
+            </h1>
             <p className={styles.loginDescription}>
-              {translateDashboard("سجّل الدخول بحساب مشرف مفعّل لمتابعة مساحة وَنَس وإدارتها.")}</p>
+              {translateDashboard(
+                twoFactorChallengeId
+                  ? "أدخل رمز التحقق المكوّن من 6 أرقام الذي أرسلناه إلى بريدك الإلكتروني."
+                  : "سجّل الدخول بحساب مشرف مفعّل لمتابعة مساحة وَنَس وإدارتها.",
+              )}
+            </p>
 
-            {message && messageIsError && (
-              <p className={styles.loginAlert} role="alert">
-                <CircleAlert size={18} aria-hidden="true" />
+            {message && (
+              <p
+                className={
+                  messageIsError
+                    ? styles.loginAlert
+                    : `${styles.loginAlert} ${styles.loginNotice}`
+                }
+                role={messageIsError ? "alert" : "status"}
+              >
+                {messageIsError ? (
+                  <CircleAlert size={18} aria-hidden="true" />
+                ) : (
+                  <Check size={18} aria-hidden="true" />
+                )}
                 <span>{translateDashboard(message)}</span>
               </p>
             )}
@@ -2976,6 +3125,62 @@ export default function DashboardClient() {
               </p>
             )}
 
+            {twoFactorChallengeId ? (
+              <form className={`${styles.form} ${styles.loginForm}`} onSubmit={handleOtpVerify}>
+                <div className={styles.field}>
+                  <label htmlFor="admin-otp">{translateDashboard("رمز التحقق")}</label>
+                  <input
+                    autoComplete="one-time-code"
+                    className={`${styles.ltrInput} ${styles.otpInput}`}
+                    disabled={otpBusy}
+                    id="admin-otp"
+                    inputMode="numeric"
+                    maxLength={6}
+                    name="otp"
+                    onChange={(event) =>
+                      setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    pattern="[0-9]{6}"
+                    placeholder="••••••"
+                    required
+                    type="text"
+                    value={otpCode}
+                  />
+                </div>
+                <button
+                  className={`${styles.primaryButton} ${styles.loginSubmit}`}
+                  type="submit"
+                  disabled={otpBusy || otpCode.length !== 6}
+                >
+                  {otpBusy ? (
+                    <LoaderCircle className={styles.spinner} size={18} aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck size={17} aria-hidden="true" />
+                  )}
+                  {otpBusy ? translateDashboard("جارٍ التحقق…") : translateDashboard("تأكيد الدخول")}
+                  {!otpBusy && <ArrowRight size={16} aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className={styles.otpResendButton}
+                  disabled={otpBusy || otpResendSeconds > 0}
+                  onClick={handleOtpResend}
+                >
+                  {otpResendSeconds > 0
+                    ? `${translateDashboard("إعادة الإرسال خلال")} ${otpResendSeconds} ${translateDashboard("ثانية")}`
+                    : translateDashboard("إعادة إرسال الرمز")}
+                </button>
+                <button
+                  type="button"
+                  className={styles.otpBackButton}
+                  disabled={otpBusy}
+                  onClick={handleOtpBack}
+                >
+                  <ArrowRight size={15} aria-hidden="true" />
+                  {translateDashboard("رجوع لتغيير البريد")}
+                </button>
+              </form>
+            ) : (
             <form className={`${styles.form} ${styles.loginForm}`} onSubmit={handleLogin}>
               <div className={styles.field}>
                 <label htmlFor="admin-login-email">{translateDashboard("البريد الإلكتروني")}</label>
@@ -3046,6 +3251,7 @@ export default function DashboardClient() {
                 {!loginBusy && <ArrowRight size={16} aria-hidden="true" />}
               </button>
             </form>
+            )}
 
             <Link className={styles.loginHomeLink} href={path("/")}>
               <Home size={16} aria-hidden="true" />

@@ -22,6 +22,29 @@ alter table public.admin_users
 create unique index if not exists admin_users_email_lower_idx
   on public.admin_users (lower(email));
 
+create table if not exists public.admin_2fa_challenges (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  email text not null,
+  otp_hash text not null,
+  pending_session_ciphertext text not null,
+  expires_at timestamptz not null,
+  resend_available_at timestamptz not null,
+  attempts_remaining integer not null default 5
+    constraint admin_2fa_attempts_check
+      check (attempts_remaining between 0 and 5),
+  consumed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists admin_2fa_challenges_user_created_idx
+  on public.admin_2fa_challenges (user_id, created_at desc);
+create index if not exists admin_2fa_challenges_cleanup_idx
+  on public.admin_2fa_challenges (expires_at, consumed_at);
+
+alter table public.admin_2fa_challenges enable row level security;
+
 create table if not exists public.user_sessions_ip (
   user_id uuid primary key references auth.users (id) on delete cascade,
   ip_address inet not null,
@@ -308,6 +331,10 @@ revoke all on table
   public.blocked_content_terms,
   public.matchmaking_rate_limits
 from anon, authenticated;
+
+grant select on public.admin_users to service_role;
+grant select, insert, update, delete
+  on public.admin_2fa_challenges to service_role;
 
 grant select, delete on public.admin_users to authenticated;
 grant insert (

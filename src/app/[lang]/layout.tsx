@@ -22,8 +22,6 @@ import {
 } from "@/lib/seo";
 import { getArticleCoverImage } from "@/lib/article-content";
 import { getMaintenanceStatus } from "@/lib/maintenance-status";
-import Script from "next/script";
-import { adsConfig } from "@/config/adsConfig";
 
 // The server reads the theme cookie before rendering the root HTML.
 export const instant = false;
@@ -173,16 +171,14 @@ export default async function LocaleRootLayout({
       suppressHydrationWarning
       className={`${arabicFont.variable} h-full antialiased`}
     >
+      <head>
+        <script
+          async
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2292927724011854"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="min-h-full flex flex-col">
-        {adsConfig.adsEnabled && (
-          <Script
-            id="google-adsense"
-            src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2292927724011854"
-            strategy="beforeInteractive"
-            async
-            crossOrigin="anonymous"
-          />
-        )}
         {!maintenanceActive && (
           <script
             type="application/ld+json"

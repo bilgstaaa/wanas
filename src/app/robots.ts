@@ -14,7 +14,7 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/", "/ar/", "/en/", "/fr/"],
+      allow: ["/", "/ads.txt", "/ar/", "/en/", "/fr/"],
       disallow: [
         "/dashboard",
         "/dashbord",

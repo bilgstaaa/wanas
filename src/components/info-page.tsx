@@ -13,6 +13,7 @@ import styles from "./info-page.module.css";
 import BrandMark from "@/components/brand-mark";
 import { useLocale } from "@/components/locale-provider";
 import LocaleSwitcher from "@/components/locale-switcher";
+import AdUnit from "@/components/ad-unit";
 
 export type InfoSection = {
   title: string;
@@ -96,6 +97,7 @@ export default function InfoPage({
             </span>
           </aside>
         </div>
+        <AdUnit placement="footerBanner" />
       </main>
 
       <footer className={styles.footer}>

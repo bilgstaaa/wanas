@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { Fragment } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -11,6 +12,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import BrandMark from "@/components/brand-mark";
+import AdUnit from "@/components/ad-unit";
 import LocaleSwitcher from "@/components/locale-switcher";
 import {
   fallbackArticleCoverImage,
@@ -57,8 +59,13 @@ export default function ArticlePage({
         </span>
         <div className={styles.sectionContent}>
           <SectionHeading>{section.title}</SectionHeading>
-          {section.paragraphs.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
+          {section.paragraphs.map((paragraph, paragraphIndex) => (
+            <Fragment key={paragraph}>
+              <p>{paragraph}</p>
+              {index === 0 && paragraphIndex === 0 && (
+                <AdUnit placement="inArticle" />
+              )}
+            </Fragment>
           ))}
         </div>
       </section>
@@ -171,6 +178,8 @@ export default function ArticlePage({
               <figcaption>{content.featuresImageCaption}</figcaption>
             </figure>
           </section>
+
+          <AdUnit placement="inArticle" />
 
           <div className={styles.actions}>
             <Link

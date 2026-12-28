@@ -48,6 +48,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import BrandMark from "@/components/brand-mark";
+import AdUnit from "@/components/ad-unit";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useLocale } from "@/components/locale-provider";
 import type { ChatMessage, ChatRoom, Database } from "@/lib/database.types";
@@ -4323,6 +4324,10 @@ function WanasExperience({
             </span>
           </section>
         </main>
+      )}
+
+      {view === "lobby" && initialStart === null && (
+        <AdUnit placement="footerBanner" />
       )}
 
       <footer

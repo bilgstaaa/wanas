@@ -98,6 +98,15 @@ Admins with `can_view_visitor_profiles` can grant or remove a gold star from
 any listed visitor profile. These changes are recorded in the admin audit log;
 only the public star status is shared with a matched chat partner.
 
+## Google AdSense
+
+Ad rendering is disabled by default in `src/config/adsConfig.ts`. After AdSense
+approves the site, add the ad unit IDs to `slotIds` and set `adsEnabled` to
+`true`. The publisher script is then loaded once from the localized root layout,
+and `public/ads.txt` contains the publisher authorization record. Ad units are
+placed on the landing page, article, and informational pages; authentication,
+dashboard, settings, chat, and active conversation views are excluded.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

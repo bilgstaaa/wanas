@@ -16,6 +16,7 @@ import {
 import BrandMark from "@/components/brand-mark";
 import LocaleSwitcher from "@/components/locale-switcher";
 import { useLocale } from "@/components/locale-provider";
+import AdUnit from "@/components/ad-unit";
 import infoStyles from "./info-page.module.css";
 import styles from "./support-page.module.css";
 
@@ -196,6 +197,7 @@ export default function SupportPage() {
           <Link href={path("/privacy")}>{t("سياسة الخصوصية")}</Link>
           <Link href={path("/safety")}>{t("دليل الأمان")}</Link>
         </nav>
+        <AdUnit placement="footerBanner" />
       </main>
 
       <footer className={infoStyles.footer}>

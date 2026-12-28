@@ -95,6 +95,9 @@ export async function generateMetadata({
     },
     verification: {
       google: "QlHlU66mp1F914ixO80OwV7m8nvu2iosbl6mQWdoTrk",
+      other: {
+        "msvalidate.01": "18D3A0DCD3294C0ACE38B5FAC2EC7470",
+      },
     },
   };
 }

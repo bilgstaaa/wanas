@@ -143,8 +143,8 @@ export default function InfoPage({
               {t("من نحن")}
             </Link>
             <Link
-              href={path("/support")}
-              aria-current={pathname === path("/support") ? "page" : undefined}
+              href={path("/contact")}
+              aria-current={pathname === path("/contact") ? "page" : undefined}
             >
               {t("مركز التواصل")}
             </Link>

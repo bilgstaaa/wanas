@@ -11,6 +11,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -78,6 +79,7 @@ import {
 } from "@/lib/match-preferences";
 import { useLocalPassport } from "@/lib/use-local-passport";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import { FAQ_ITEMS } from "@/lib/homepage-content";
 import DotMatrixGlobe from "./dot-matrix-globe";
 import CountryPicker from "./country-picker";
 import LocaleSwitcher from "./locale-switcher";
@@ -597,39 +599,6 @@ const CONVERSATION_GUIDE = [
   },
 ];
 
-const FAQ_ITEMS = [
-  {
-    question: "هل أحتاج إلى حساب؟",
-    answer:
-      "لا. تبدأ كضيف مجهول، ولا نطلب بريدًا إلكترونيًا أو رقم هاتف.",
-  },
-  {
-    question: "هل أختار البلد أو اللغة؟",
-    answer:
-      "يمكنك اختيار لغة المحادثة، والعربية هي الافتراضية. البلد اختياري؛ اتركه على «الكل» إن لم تكن لديك تفضيلات.",
-  },
-  {
-    question: "لماذا ما زلت أنتظر؟",
-    answer:
-      "تبحث المطابقة عن شخص يناسب اللغة وتفضيل البلد. قد يطول الانتظار إذا لم يتوفر شخص مناسب؛ لا نعرض أعدادًا غير مؤكدة. يمكنك إلغاء البحث ثم تعديل تفضيلاتك.",
-  },
-  {
-    question: "ماذا يحدث عند مغادرة الطرف الآخر؟",
-    answer:
-      "ستظهر لك حالة انتهاء المحادثة، ويمكنك بدء بحث جديد من زر «ابدأ محادثة جديدة».",
-  },
-  {
-    question: "كيف أختار أول رسالة؟",
-    answer:
-      "اختر سؤالًا من قسم «بدايات الحديث». سيظهر في حقل الكتابة عند فتح المحادثة، ويمكنك تعديله قبل الإرسال.",
-  },
-  {
-    question: "هل يمكن استعادة محادثة قديمة؟",
-    answer:
-      "لا يمكن إعادة فتح محادثة انتهت. إذا كانت المحادثة ما تزال نشطة، تحاول وَنَس استعادة الجلسة الحالية عند إعادة فتح الصفحة.",
-  },
-];
-
 type MatchStartRequest = {
   language?: string;
   country?: string;
@@ -986,7 +955,7 @@ function WanasExperience({
   const formatOnlineCount = () => numberFormatter(locale).format(onlineCount);
   const configured = isSupabaseConfigured();
   const [view, setView] = useState<AppView>("lobby");
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [activeIndex, setActiveIndex] = useState<number | null>(0);
   const [booting, setBooting] = useState(configured);
   const [starting, setStarting] = useState(false);
   const [cancellingSearch, setCancellingSearch] = useState(false);
@@ -3832,9 +3801,9 @@ function WanasExperience({
                 {t("لقاءات عفوية، بقلوب قريبة")}
               </span>
               <h1>
-                {t("لأن كل غريب")}
+                {t("وَنَس | دردشة عشوائية آمنة")}
                 <br />
-                <span>{t("ممكن يبقى صاحب.")}</span>
+                <span>{t("بدون تسجيل")}</span>
               </h1>
               <p className={styles.heroDescription}>
                 {t("مساحة هادئة تجمعك بشخص جديد. ابدأ بكلمة، واكتشف حكاية لم تكن تعرف أنك تحتاجها.")}
@@ -4400,7 +4369,7 @@ function WanasExperience({
                 <a href={path("/about")}>{t("عن وَنَس")}</a>
                 <Link
                   className={styles.footerContactCard}
-                  href={path("/support")}
+                  href={path("/contact")}
                 >
                   <span className={styles.footerContactIcon}>
                     <MessageCircle size={17} aria-hidden="true" />
@@ -4701,9 +4670,11 @@ function WanasExperience({
 export default function WanasApp({
   initialStart,
   initialCountry,
+  initialLandingContent,
 }: {
   initialStart: MatchStartRequest | null;
   initialCountry: MatchCountry | null;
+  initialLandingContent: ReactNode;
 }) {
   const { t } = useLocale();
   const [onboardingState, setOnboardingState] = useState<
@@ -4796,10 +4767,13 @@ export default function WanasApp({
 
   if (onboardingState === "checking") {
     return (
-      <main className={onboardingStyles.loadingScreen} aria-busy="true">
-        <strong>وَنَس</strong>
-        <span>{t("جارٍ تجهيز مساحتك...")}</span>
-      </main>
+      <>
+        {initialLandingContent}
+        <main className={onboardingStyles.loadingScreen} aria-busy="true">
+          <strong>وَنَس</strong>
+          <span>{t("جارٍ تجهيز مساحتك...")}</span>
+        </main>
+      </>
     );
   }
 

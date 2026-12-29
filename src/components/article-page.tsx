@@ -237,7 +237,7 @@ export default function ArticlePage({
             <Link href={localizedPath(locale, "/about")}>
               {translate(locale, "من نحن")}
             </Link>
-            <Link href={localizedPath(locale, "/support")}>
+            <Link href={localizedPath(locale, "/contact")}>
               {translate(locale, "مركز التواصل")}
             </Link>
           </nav>

@@ -215,7 +215,7 @@ export default function SupportPage() {
             <Link href={path("/community-guidelines")}>{t("المجتمع")}</Link>
             <Link href={path("/safety")}>{t("الأمان")}</Link>
             <Link href={path("/about")}>{t("من نحن")}</Link>
-            <Link href={path("/support")} aria-current="page">
+            <Link href={path("/contact")} aria-current="page">
               {t("مركز التواصل")}
             </Link>
           </nav>

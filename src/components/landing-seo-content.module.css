@@ -1,0 +1,64 @@
+.content {
+  width: min(100% - 40px, 900px);
+  margin: 40px auto;
+  color: var(--text-primary);
+  line-height: 1.9;
+}
+
+.content h1 {
+  margin: 0 0 16px;
+  color: var(--wanas-green);
+  font-size: clamp(30px, 5vw, 48px);
+  line-height: 1.35;
+}
+
+.content h2 {
+  margin: 30px 0 10px;
+  color: var(--wanas-green);
+  font-size: clamp(21px, 3vw, 28px);
+}
+
+.content h3 {
+  margin: 0 0 5px;
+  color: var(--wanas-green);
+  font-size: 16px;
+}
+
+.content p {
+  margin: 0 0 14px;
+  color: var(--text-secondary);
+}
+
+.startLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px 0 12px;
+  padding: 11px 20px;
+  border-radius: 999px;
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.startLink:focus-visible {
+  outline: 3px solid var(--wanas-sand);
+  outline-offset: 3px;
+}
+
+.content ol {
+  display: grid;
+  gap: 12px;
+  padding-inline-start: 24px;
+}
+
+.content li {
+  padding-inline-start: 4px;
+  color: var(--text-secondary);
+}
+
+.faqList {
+  display: grid;
+  gap: 16px;
+}

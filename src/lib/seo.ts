@@ -8,9 +8,9 @@ export const SEO_PATHS = [
   "/articles/mobile-chat-without-app",
   "/privacy",
   "/terms",
+  "/contact",
   "/community-guidelines",
   "/safety",
-  "/support",
 ] as const;
 
 export function getSiteUrl(): string {

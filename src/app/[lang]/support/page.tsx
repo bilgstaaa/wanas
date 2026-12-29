@@ -20,7 +20,7 @@ export async function generateMetadata({
   return {
     title,
     description,
-    alternates: seoAlternates(locale, "/support"),
+    alternates: seoAlternates(locale, "/contact"),
     openGraph: {
       type: "website",
       locale: OG_LOCALE[locale],
@@ -36,6 +36,6 @@ export async function generateMetadata({
   };
 }
 
-export default function SupportContactPage() {
+export default function SupportAlias() {
   return <SupportPage />;
 }

@@ -174,13 +174,6 @@ export default async function LocaleRootLayout({
       suppressHydrationWarning
       className={`${arabicFont.variable} h-full antialiased`}
     >
-      <head>
-        <script
-          async
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2292927724011854"
-          crossOrigin="anonymous"
-        />
-      </head>
       <body className="min-h-full flex flex-col">
         {!maintenanceActive && (
           <script

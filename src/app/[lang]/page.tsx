@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import LandingSeoContent from "@/components/landing-seo-content";
 import WanasApp from "@/components/wanas-app";
 import { getArticleCoverImage } from "@/lib/article-content";
 import { isLocale } from "@/lib/i18n";
@@ -51,14 +52,18 @@ export async function generateMetadata({
 }
 
 export default async function HomePage({
+  params,
   searchParams,
 }: {
+  params: Promise<{ lang: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const [query, requestHeaders] = await Promise.all([
+  const [routeParams, query, requestHeaders] = await Promise.all([
+    params,
     searchParams,
     headers(),
   ]);
+  const locale = isLocale(routeParams.lang) ? routeParams.lang : "ar";
   const initialCountry =
     matchCountryFromCode(requestHeaders.get("x-wanas-country")) ??
     matchCountryFromAcceptLanguage(requestHeaders.get("accept-language"));
@@ -76,6 +81,9 @@ export default async function HomePage({
     <WanasApp
       initialStart={initialStart}
       initialCountry={initialCountry}
+      initialLandingContent={
+        initialStart === null ? <LandingSeoContent locale={locale} /> : null
+      }
     />
   );
 }

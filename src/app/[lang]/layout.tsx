@@ -149,8 +149,9 @@ export default async function LocaleRootLayout({
         "@type": "WebSite",
         "@id": `${siteUrl}/#website`,
         url: siteUrl,
-        name: "وَنَس | WANAS",
-        inLanguage: [inLanguage],
+        name: "وَنَس",
+        alternateName: ["WANAS", "وَنَس | WANAS"],
+        inLanguage: ["ar", "en", "fr"],
         publisher: { "@id": `${siteUrl}/#organization` },
       },
       {

@@ -124,17 +124,12 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
    `npm run build`.
 2. In Vercel Project Settings → Environment Variables, configure these variables
    for Production (and Preview/Development only when needed):
-   - `NEXT_PUBLIC_SITE_URL`: recommended for Production to pin the canonical
-     origin used by metadata, `robots.txt`, and `sitemap.xml` (for example
-     `https://your-project.vercel.app` or the final custom domain). If unset,
-     the app falls back to Vercel's deployment/production domain, then localhost.
    - `NEXT_PUBLIC_SUPABASE_URL`: the Supabase project URL.
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: the project's public/anon key.
    - `SUPABASE_SERVICE_ROLE_KEY`: the server-only service role key. Never prefix
      it with `NEXT_PUBLIC_` or expose it in client code.
-   Vercel provides `VERCEL_URL` and `VERCEL_PROJECT_PRODUCTION_URL`
-   automatically; the app uses these as site URL fallbacks, so do not add them
-   manually unless your deployment setup requires it.
+   Canonical metadata, language alternates, `robots.txt`, and `sitemap.xml`
+   use `https://wanas-sand.vercel.app`.
 3. In the Supabase SQL Editor, apply `supabase/schema.sql`,
    `supabase/visitor_profiles.sql`, `supabase/chat_passport.sql`,
    `supabase/admin_dashboard.sql`, `supabase/chat_ttl.sql`,

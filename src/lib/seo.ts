@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import type { Locale } from "@/lib/locale";
 import { SUPPORTED_LOCALES } from "@/lib/locale";
 
+const SITE_URL = "https://wanas-sand.vercel.app";
+
 export const SEO_PATHS = [
   "/",
   "/about",
@@ -14,20 +16,7 @@ export const SEO_PATHS = [
 ] as const;
 
 export function getSiteUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, "");
-
-  const productionDomain = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
-  if (productionDomain) {
-    return `https://${productionDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
-  }
-
-  const vercelDomain = process.env.VERCEL_URL?.trim();
-  if (vercelDomain) {
-    return `https://${vercelDomain.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
-  }
-
-  return "http://localhost:3000";
+  return SITE_URL;
 }
 
 export function localizedUrl(locale: Locale, pathname = ""): string {

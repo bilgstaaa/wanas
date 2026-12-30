@@ -1793,11 +1793,14 @@ returns table (
   reporter_id uuid,
   reported_user_id uuid,
   room_id uuid,
+  video_room_id uuid,
+  report_type text,
   reason text,
   status text,
   created_at timestamptz,
   reported_ip_address inet,
-  room_active boolean
+  room_active boolean,
+  room_expires_at timestamptz
 )
 language plpgsql
 security definer
@@ -1830,6 +1833,8 @@ begin
     report.reporter_id,
     report.reported_user_id,
     report.room_id,
+    report.video_room_id,
+    case when report.video_room_id is null then 'chat' else 'video' end,
     report.reason,
     report.status,
     report.created_at,
@@ -1837,7 +1842,8 @@ begin
       when public.has_admin_permission('can_ban_ips') then session.ip_address
       else null
     end,
-    coalesce(room.status = 'active', false)
+    coalesce(room.status = 'active', false),
+    room.expires_at
   from public.reports as report
   left join public.user_sessions_ip as session
     on session.user_id = report.reported_user_id
@@ -1920,7 +1926,8 @@ begin
 end;
 $$;
 
-create or replace function public.admin_read_chat_room(p_room_id uuid)
+drop function if exists public.admin_read_chat_room(uuid);
+create function public.admin_read_chat_room(p_room_id uuid)
 returns table (
   id uuid,
   room_id uuid,
@@ -2150,6 +2157,7 @@ declare
   v_room_status text;
   v_reported_user_id uuid;
   v_report_room_id uuid;
+  v_report_video_room_id uuid;
 begin
   if not public.has_admin_permission('can_ban_ips') then
     raise exception using errcode = '42501', message = 'IP ban permission required.';
@@ -2185,25 +2193,34 @@ begin
       raise exception using errcode = '22023', message = 'A user ID is required for contextual IP bans.';
     end if;
   else
-    if p_room_id is null then
-      raise exception using errcode = '22023', message = 'A chat room is required for a participant IP ban.';
-    end if;
     if p_report_id is not null then
       if not public.has_admin_permission('can_view_reports') then
         raise exception using errcode = '42501', message = 'Report viewing permission required.';
       end if;
-      select report.reported_user_id, report.room_id
-        into v_reported_user_id, v_report_room_id
+      select report.reported_user_id, report.room_id, report.video_room_id
+        into v_reported_user_id, v_report_room_id, v_report_video_room_id
       from public.reports as report
       where report.id = p_report_id;
       if not found
         or v_reported_user_id <> p_user_id
-        or v_report_room_id <> p_room_id
+        or (
+          v_report_video_room_id is null
+          and (p_room_id is null or v_report_room_id is distinct from p_room_id)
+        )
+        or (
+          v_report_video_room_id is not null
+          and p_room_id is not null
+        )
       then
         raise exception using errcode = '42501', message = 'The report does not match the ban target.';
       end if;
-    elsif not public.has_admin_permission('can_view_chats') then
-      raise exception using errcode = '42501', message = 'Chat viewing permission required.';
+    else
+      if p_room_id is null then
+        raise exception using errcode = '22023', message = 'A chat room is required for a participant IP ban.';
+      end if;
+      if not public.has_admin_permission('can_view_chats') then
+        raise exception using errcode = '42501', message = 'Chat viewing permission required.';
+      end if;
     end if;
 
     select session.ip_address
@@ -2214,15 +2231,17 @@ begin
       raise exception using errcode = 'P0002', message = 'The user''s recorded IP has changed or is unavailable.';
     end if;
 
-    select room.user_one_id, room.user_two_id, room.status
-      into v_room_user_one_id, v_room_user_two_id, v_room_status
-    from public.chat_rooms as room
-    where room.id = p_room_id
-    for update;
-    if not found
-      or p_user_id not in (v_room_user_one_id, v_room_user_two_id)
-    then
-      raise exception using errcode = '42501', message = 'The user is not a participant in this room.';
+    if p_room_id is not null then
+      select room.user_one_id, room.user_two_id, room.status
+        into v_room_user_one_id, v_room_user_two_id, v_room_status
+      from public.chat_rooms as room
+      where room.id = p_room_id
+      for update;
+      if not found
+        or p_user_id not in (v_room_user_one_id, v_room_user_two_id)
+      then
+        raise exception using errcode = '42501', message = 'The user is not a participant in this room.';
+      end if;
     end if;
   end if;
 

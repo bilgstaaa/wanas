@@ -12,9 +12,15 @@ import {
   readOnboardingProfile,
   type OnboardingProfile,
 } from "@/lib/onboarding";
+import type { Locale } from "@/lib/locale";
 
 type MatchRow =
   Database["public"]["Functions"]["start_video_matchmaking"]["Returns"][number];
+
+type VideoMatchPreferences = {
+  preferredLanguages: string[];
+  preferredCountries: string[];
+};
 
 type VideoPeerProfile = {
   name?: string;
@@ -473,10 +479,12 @@ function getIceServers(): RTCIceServer[] {
   return servers;
 }
 
-export default function useVideoCall() {
+export default function useVideoCall(locale: Locale) {
   const [status, setStatus] = useState<CallStatus>("idle");
   const [error, setError] = useState<CallError | null>(null);
-  const [notice, setNotice] = useState<"blocked" | null>(null);
+  const [notice, setNotice] = useState<
+    "blocked" | "preference-fallback" | null
+  >(null);
   const [mediaNotice, setMediaNotice] = useState<MediaNotice | null>(null);
   const [canStartAudioOnly, setCanStartAudioOnly] = useState(false);
   const [usingFakeCamera, setUsingFakeCamera] = useState(false);
@@ -503,6 +511,11 @@ export default function useVideoCall() {
   const matchRef = useRef<ActiveMatch | null>(null);
   const blockedPeersRef = useRef(new Set<string>());
   const interestsRef = useRef<string[]>([]);
+  const preferencesRef = useRef<VideoMatchPreferences>({
+    preferredLanguages: [],
+    preferredCountries: [],
+  });
+  const countryCodeRef = useRef<string | null>(null);
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const localReadyRef = useRef(false);
   const peerReadyRef = useRef(false);
@@ -1142,10 +1155,15 @@ export default function useVideoCall() {
   );
 
   const beginMatchmaking = useCallback(
-    async (interests: string[] = [], audioOnly = false) => {
+    async (
+      interests: string[] = [],
+      audioOnly = false,
+      preferences: VideoMatchPreferences = preferencesRef.current,
+    ) => {
       if (operationRef.current || statusRef.current !== "idle") return;
       operationRef.current = true;
       interestsRef.current = interests;
+      preferencesRef.current = preferences;
       setError(null);
       setNotice(null);
       setMediaNotice(null);
@@ -1307,45 +1325,28 @@ export default function useVideoCall() {
         }
         if (!mountedRef.current) return;
 
+        const countryCode = await countryCodePromise;
+        if (!mountedRef.current) return;
+        countryCodeRef.current = countryCode ?? null;
         localPeerProfileRef.current = createLocalPeerProfile(
           activeSession.user,
           onboardingProfile,
+          countryCode,
         );
         const sessionId = sessionIdRef.current ?? getSessionId();
         sessionIdRef.current = sessionId;
         userIdRef.current = activeSession.user.id;
-        void countryCodePromise.then((countryCode) => {
-          if (!countryCode) return;
-          const peerProfile = {
-            ...localPeerProfileRef.current,
-            countryCode,
-          };
-          localPeerProfileRef.current = peerProfile;
-
-          const channel = channelRef.current;
-          const userId = userIdRef.current;
-          if (
-            !channel ||
-            channel.state !== "joined" ||
-            !userId ||
-            !matchRef.current
-          ) {
-            return;
-          }
-          void sendSignal(channel, userId, {
-            kind: "peer-profile",
-            peerProfile,
-          }).catch((profileError: unknown) => {
-            console.warn("Could not update video peer country", profileError);
-          });
-        });
 
         const { data, error: matchmakingError } = await client.rpc(
           "start_video_matchmaking",
           {
+            p_country_code: countryCode ?? null,
             p_session_id: sessionId,
             p_excluded_sessions: [...blockedPeersRef.current],
             p_interests: interestsRef.current,
+            p_language_code: locale,
+            p_preferred_countries: preferencesRef.current.preferredCountries,
+            p_preferred_languages: preferencesRef.current.preferredLanguages,
           },
         );
         if (matchmakingError) throw matchmakingError;
@@ -1357,6 +1358,7 @@ export default function useVideoCall() {
         if (!row) {
           throw new Error("Video matchmaking returned no session state.");
         }
+        if (row.fallback_used) setNotice("preference-fallback");
 
         lastHeartbeatRef.current = Date.now();
         if (row.status === "matched") {
@@ -1375,11 +1377,14 @@ export default function useVideoCall() {
         operationRef.current = false;
       }
     },
-    [cancelQueue, connectToMatch, sendSignal, terminate, updateStatus],
+    [cancelQueue, connectToMatch, locale, terminate, updateStatus],
   );
 
   const beginAudioOnlyMatchmaking = useCallback(
-    (interests: string[] = []) => beginMatchmaking(interests, true),
+    (
+      interests: string[] = [],
+      preferences: VideoMatchPreferences = preferencesRef.current,
+    ) => beginMatchmaking(interests, true, preferences),
     [beginMatchmaking],
   );
 
@@ -1395,14 +1400,29 @@ export default function useVideoCall() {
     const skippedPeer = matchRef.current?.peerSessionId;
     if (skippedPeer) blockedPeersRef.current.add(skippedPeer);
     await terminate({ notifyPeer: true, cancelQueue: true });
-    await beginMatchmaking(interestsRef.current);
+    await beginMatchmaking(interestsRef.current, false, preferencesRef.current);
   }, [beginMatchmaking, terminate]);
 
-  const reportAndBlock = useCallback(async () => {
+  const reportAndBlock = useCallback(async (reason: string) => {
     const currentMatch = matchRef.current;
-    if (currentMatch) {
-      blockedPeersRef.current.add(currentMatch.peerSessionId);
+    const sessionId = sessionIdRef.current;
+    const client = clientRef.current;
+    if (!currentMatch || !sessionId || !client) {
+      throw new Error("An active video match is required to file a report.");
     }
+
+    try {
+      const { error: reportError } = await client.rpc(
+        "report_video_participant",
+        { p_session_id: sessionId, p_reason: reason },
+      );
+      if (reportError) throw reportError;
+    } catch (reportError) {
+      console.error("Could not submit the video participant report", reportError);
+      throw reportError;
+    }
+
+    blockedPeersRef.current.add(currentMatch.peerSessionId);
     await terminate({
       notifyPeer: true,
       cancelQueue: true,
@@ -1478,12 +1498,16 @@ export default function useVideoCall() {
 
       try {
         const shouldHeartbeat =
-          Date.now() - lastHeartbeatRef.current >= 20_000;
+          Date.now() - lastHeartbeatRef.current >= 12_000;
         const response = shouldHeartbeat
           ? await client.rpc("start_video_matchmaking", {
               p_session_id: sessionId,
               p_excluded_sessions: [...blockedPeersRef.current],
               p_interests: interestsRef.current,
+              p_language_code: locale,
+              p_country_code: countryCodeRef.current,
+              p_preferred_languages: preferencesRef.current.preferredLanguages,
+              p_preferred_countries: preferencesRef.current.preferredCountries,
             })
           : await client.rpc("get_video_match_state", {
               p_session_id: sessionId,
@@ -1514,6 +1538,7 @@ export default function useVideoCall() {
           });
           return;
         }
+        if (row.fallback_used) setNotice("preference-fallback");
         if (shouldHeartbeat) lastHeartbeatRef.current = Date.now();
 
         if (row.status === "matched") {
@@ -1555,7 +1580,7 @@ export default function useVideoCall() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [connectToMatch, status, terminate]);
+  }, [connectToMatch, locale, status, terminate]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

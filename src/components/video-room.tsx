@@ -1,36 +1,159 @@
 "use client";
 
 import {
+  ArrowLeft,
+  ArrowRight,
   Camera,
   CameraOff,
-  ChevronDown,
   Flag,
+  Globe,
   Globe2,
+  LoaderCircle,
   MessageCircle,
   Mic,
   MicOff,
   PhoneOff,
   Play,
-  ShieldCheck,
   SkipForward,
-  Sparkles,
   Video,
   Volume2,
   VolumeX,
+  X,
+  Users,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type AnimationEvent,
+  type FormEvent,
+} from "react";
 import ThemeToggle from "@/components/theme-toggle";
-import type { Locale } from "@/lib/locale";
+import { localizedPath, type Locale } from "@/lib/locale";
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import BrandMark from "./brand-mark";
 import useVideoCall from "./use-video-call";
 import styles from "./video-room.module.css";
 
-const INTEREST_IDS = ["music", "travel", "movies", "technology", "culture"];
+const MOBILE_LAYOUT_QUERY = "(max-width: 700px)";
 
-function getCountryFlag(countryCode?: string): string | null {
-  if (!countryCode || !/^[A-Z]{2}$/.test(countryCode)) return null;
-  return String.fromCodePoint(
-    ...Array.from(countryCode, (letter) => 127397 + letter.charCodeAt(0)),
+function subscribeToMobileLayout(onChange: () => void) {
+  const mediaQuery = window.matchMedia(MOBILE_LAYOUT_QUERY);
+  mediaQuery.addEventListener("change", onChange);
+  return () => mediaQuery.removeEventListener("change", onChange);
+}
+
+function getMobileLayoutSnapshot() {
+  return window.matchMedia(MOBILE_LAYOUT_QUERY).matches;
+}
+
+function getServerMobileLayoutSnapshot() {
+  return false;
+}
+
+type MatchOption = {
+  value: string;
+  labels: Record<Locale, string>;
+};
+
+const LANGUAGE_OPTIONS: MatchOption[] = [
+  { value: "ar", labels: { ar: "العربية", en: "Arabic", fr: "Arabe" } },
+  { value: "en", labels: { ar: "الإنجليزية", en: "English", fr: "Anglais" } },
+  { value: "fr", labels: { ar: "الفرنسية", en: "French", fr: "Français" } },
+  { value: "es", labels: { ar: "الإسبانية", en: "Spanish", fr: "Espagnol" } },
+  { value: "de", labels: { ar: "الألمانية", en: "German", fr: "Allemand" } },
+  { value: "it", labels: { ar: "الإيطالية", en: "Italian", fr: "Italien" } },
+  { value: "tr", labels: { ar: "التركية", en: "Turkish", fr: "Turc" } },
+  { value: "pt", labels: { ar: "البرتغالية", en: "Portuguese", fr: "Portugais" } },
+  { value: "ru", labels: { ar: "الروسية", en: "Russian", fr: "Russe" } },
+  { value: "id", labels: { ar: "الإندونيسية", en: "Indonesian", fr: "Indonésien" } },
+  { value: "nl", labels: { ar: "الهولندية", en: "Dutch", fr: "Néerlandais" } },
+];
+
+const COUNTRY_OPTIONS: MatchOption[] = [
+  { value: "EG", labels: { ar: "مصر", en: "Egypt", fr: "Égypte" } },
+  { value: "SA", labels: { ar: "السعودية", en: "Saudi Arabia", fr: "Arabie saoudite" } },
+  { value: "AE", labels: { ar: "الإمارات", en: "United Arab Emirates", fr: "Émirats arabes unis" } },
+  { value: "MA", labels: { ar: "المغرب", en: "Morocco", fr: "Maroc" } },
+  { value: "DZ", labels: { ar: "الجزائر", en: "Algeria", fr: "Algérie" } },
+  { value: "TN", labels: { ar: "تونس", en: "Tunisia", fr: "Tunisie" } },
+  { value: "JO", labels: { ar: "الأردن", en: "Jordan", fr: "Jordanie" } },
+  { value: "LB", labels: { ar: "لبنان", en: "Lebanon", fr: "Liban" } },
+  { value: "IQ", labels: { ar: "العراق", en: "Iraq", fr: "Irak" } },
+  { value: "KW", labels: { ar: "الكويت", en: "Kuwait", fr: "Koweït" } },
+  { value: "QA", labels: { ar: "قطر", en: "Qatar", fr: "Qatar" } },
+  { value: "BH", labels: { ar: "البحرين", en: "Bahrain", fr: "Bahreïn" } },
+  { value: "OM", labels: { ar: "عُمان", en: "Oman", fr: "Oman" } },
+  { value: "PS", labels: { ar: "فلسطين", en: "Palestine", fr: "Palestine" } },
+  { value: "SD", labels: { ar: "السودان", en: "Sudan", fr: "Soudan" } },
+  { value: "LY", labels: { ar: "ليبيا", en: "Libya", fr: "Libye" } },
+  { value: "YE", labels: { ar: "اليمن", en: "Yemen", fr: "Yémen" } },
+  { value: "SY", labels: { ar: "سوريا", en: "Syria", fr: "Syrie" } },
+  { value: "MR", labels: { ar: "موريتانيا", en: "Mauritania", fr: "Mauritanie" } },
+  { value: "SO", labels: { ar: "الصومال", en: "Somalia", fr: "Somalie" } },
+  { value: "DJ", labels: { ar: "جيبوتي", en: "Djibouti", fr: "Djibouti" } },
+  { value: "KM", labels: { ar: "جزر القمر", en: "Comoros", fr: "Comores" } },
+];
+
+function getCountryName(countryCode: string | undefined, locale: Locale) {
+  const normalizedCode = countryCode?.toUpperCase();
+  if (!normalizedCode || !/^[A-Z]{2}$/.test(normalizedCode)) return null;
+
+  const localCountry = COUNTRY_OPTIONS.find(
+    (country) => country.value === normalizedCode,
+  );
+  if (localCountry) return localCountry.labels[locale];
+
+  const countryName = new Intl.DisplayNames([locale], { type: "region" }).of(
+    normalizedCode,
+  );
+  return countryName && countryName !== normalizedCode ? countryName : null;
+}
+
+function CountryFlagIcon({
+  countryCode,
+  className,
+  label,
+}: {
+  countryCode?: string;
+  className: string;
+  label?: string;
+}) {
+  const normalizedCode = countryCode?.toUpperCase();
+  const [hasLoadError, setHasLoadError] = useState(false);
+  const hasLocalFlag =
+    !!normalizedCode &&
+    /^[A-Z]{2}$/.test(normalizedCode) &&
+    COUNTRY_OPTIONS.some((country) => country.value === normalizedCode);
+
+  return (
+    <span
+      aria-hidden={label ? undefined : true}
+      aria-label={label}
+      className={className}
+      role={label ? "img" : undefined}
+    >
+      {hasLocalFlag && !hasLoadError ? (
+        <Image
+          alt=""
+          className={styles.flagImage}
+          height={16}
+          onError={() => {
+            console.warn(`Could not load local country flag: ${normalizedCode}`);
+            setHasLoadError(true);
+          }}
+          src={`/flags/${normalizedCode.toLowerCase()}.svg`}
+          unoptimized
+          width={24}
+        />
+      ) : (
+        <Globe2 aria-hidden="true" className={styles.flagFallback} />
+      )}
+    </span>
   );
 }
 
@@ -38,18 +161,39 @@ const copy = {
   ar: {
     title: "وَنَس فيديو",
     subtitle: "لقاءات عفوية، بأمان واحترام",
+    onlineNow: "المتصلون الآن",
     otherPerson: "الطرف الآخر",
     anonymous: "مجهول",
     unknownCountry: "بلد غير محدد",
     waiting: "اضغط ابدأ للبحث عن طرف آخر",
-    ageNotice: "للبالغين 18 عامًا فأكثر فقط. التزم بإرشادات المجتمع واحترم خصوصية الطرف الآخر.",
+    instructionsTitle: "قبل بدء اللقاء",
+    instructionAge: "مخصص للبالغين بعمر 18 عامًا فأكثر.",
+    instructionRespect: "يُمنع المحتوى المسيء والتحرش تمامًا.",
+    instructionCamera: "أبقِ الكاميرا ظاهرة منذ بداية اللقاء.",
+    instructionBlock: "المخالفة قد تؤدي إلى حظرك.",
+    backHome: "العودة للرئيسية",
+    exitTitle: "مغادرة غرفة الفيديو؟",
+    exitDescription: "سيؤدي الخروج الآن إلى إنهاء المكالمة أو البحث فورًا ومسح رسائل هذه الجلسة.",
+    exitConfirm: "إنهاء والخروج",
+    exitStay: "البقاء في المكالمة",
+    exitFailed: "تعذر إنهاء الاتصال الآن. أعد المحاولة.",
     report: "إبلاغ",
+    reportDisabled: "يمكنك الإبلاغ أثناء وجود لقاء نشط فقط.",
+    reportDialogTitle: "إبلاغ عن الطرف الآخر",
+    reportDialogDescription: "اختر السبب. سيُحفظ البلاغ للمراجعة وسيُحظر هذا الطرف من مطابقتك مستقبلًا.",
+    reportReasonLabel: "سبب الإبلاغ",
+    reportReasonHarassment: "تحرش أو سلوك مسيء",
+    reportReasonSexual: "محتوى جنسي أو عري",
+    reportReasonHate: "خطاب كراهية أو تهديد",
+    reportReasonSpam: "احتيال أو رسائل مزعجة",
+    reportReasonOther: "سبب آخر",
+    reportSubmit: "إرسال البلاغ وإنهاء اللقاء",
+    reportCancel: "إلغاء",
+    reportFailed: "تعذر تأكيد تسجيل البلاغ، وما تزال المكالمة مفتوحة. تحقق من اتصالك ثم أعد المحاولة.",
     you: "أنت",
     cameraPlaceholder: "ستظهر صورتك هنا بعد السماح باستخدام الكاميرا",
     microphone: "الميكروفون",
     camera: "الكاميرا",
-    interests: "اهتماماتك",
-    interestList: ["موسيقى", "سفر", "أفلام", "تقنية", "ثقافة"],
     start: "ابدأ",
     requesting: "جارٍ طلب الإذن...",
     searching: "جارٍ البحث عن طرف...",
@@ -58,6 +202,23 @@ const copy = {
     skip: "تخطي والبحث مجددًا",
     endCall: "إنهاء المكالمة",
     smartMatch: "مطابقة ذكية",
+    preferencesTitle: "تفضيلات المطابقة",
+    languageTab: "اللغة",
+    countryTab: "الدولة",
+    all: "الكل",
+    languageAny: "أي لغة",
+    multiSelect: "اختيار متعدد",
+    preferredLanguage: "اللغة المطلوبة",
+    preferredCountry: "الدولة المطلوبة",
+    applyPreferences: "تطبيق",
+    resetPreferences: "إعادة ضبط (الكل)",
+    closePreferences: "إغلاق تفضيلات المطابقة",
+    preferenceFallback: "لم نجد تطابقًا ضمن تفضيلاتك، فوسّعنا نطاق البحث.",
+    retry: "إعادة المحاولة",
+    microphoneOn: "الميكروفون يعمل",
+    microphoneOff: "الميكروفون متوقف",
+    cameraOn: "الكاميرا تعمل",
+    cameraOff: "الكاميرا متوقفة",
     chat: "الدردشة",
     toggleChat: "فتح أو إغلاق الدردشة",
     closeChat: "إغلاق الدردشة",
@@ -86,25 +247,46 @@ const copy = {
     signalingRetrying: "تعذر الاتصال بقناة الفيديو، جاري إعادة المحاولة...",
     networkError: "تعذر إنشاء اتصال فيديو مباشر بسبب الشبكة. جرّب التخطي أو أعد المحاولة.",
     expiredError: "انتهت صلاحية جلسة المطابقة. ابدأ من جديد.",
-    blockedNotice: "تم إنهاء المكالمة وحجب هذا الطرف خلال الجلسة.",
+    blockedNotice: "تم إنهاء المكالمة وحظر هذا الطرف من مطابقتك مستقبلًا.",
     send: "إرسال",
     messageTooLong: "الرسالة أطول من الحد المسموح.",
   },
   en: {
     title: "WANAS Video",
     subtitle: "Spontaneous conversations, with care and respect",
+    onlineNow: "Online now",
     otherPerson: "Your match",
     anonymous: "Anonymous",
     unknownCountry: "Country not specified",
     waiting: "Press Start to find another person",
-    ageNotice: "For adults 18 and over only. Follow community guidelines and respect your match's privacy.",
+    instructionsTitle: "Before you connect",
+    instructionAge: "For adults aged 18 and over only.",
+    instructionRespect: "Abusive content and harassment are not allowed.",
+    instructionCamera: "Keep your camera visible from the start.",
+    instructionBlock: "Violations may result in a ban.",
+    backHome: "Back to home",
+    exitTitle: "Leave the video room?",
+    exitDescription: "Leaving now will immediately end the current call or search and clear this session's messages.",
+    exitConfirm: "End and leave",
+    exitStay: "Stay in the call",
+    exitFailed: "The connection could not be ended. Please try again.",
     report: "Report",
+    reportDisabled: "You can report only during an active match.",
+    reportDialogTitle: "Report your match",
+    reportDialogDescription: "Choose a reason. The report will be saved for review and this person will be blocked from matching with you again.",
+    reportReasonLabel: "Reason for report",
+    reportReasonHarassment: "Harassment or abusive behavior",
+    reportReasonSexual: "Sexual content or nudity",
+    reportReasonHate: "Hate speech or threats",
+    reportReasonSpam: "Scam or spam",
+    reportReasonOther: "Other",
+    reportSubmit: "Submit report and end match",
+    reportCancel: "Cancel",
+    reportFailed: "Report submission could not be confirmed, and the call is still open. Check your connection and try again.",
     you: "You",
     cameraPlaceholder: "Your preview will appear here after camera access is allowed",
     microphone: "Microphone",
     camera: "Camera",
-    interests: "Your interests",
-    interestList: ["Music", "Travel", "Movies", "Technology", "Culture"],
     start: "Start",
     requesting: "Requesting permission...",
     searching: "Finding someone...",
@@ -113,6 +295,23 @@ const copy = {
     skip: "Skip and find next",
     endCall: "End call",
     smartMatch: "Smart Match",
+    preferencesTitle: "Match preferences",
+    languageTab: "Language",
+    countryTab: "Country",
+    all: "All",
+    languageAny: "Any language",
+    multiSelect: "Multiple selection",
+    preferredLanguage: "Preferred language",
+    preferredCountry: "Preferred country",
+    applyPreferences: "Apply",
+    resetPreferences: "Reset (all)",
+    closePreferences: "Close match preferences",
+    preferenceFallback: "No match was available for your preferences, so we expanded the search.",
+    retry: "Try again",
+    microphoneOn: "Microphone on",
+    microphoneOff: "Microphone off",
+    cameraOn: "Camera on",
+    cameraOff: "Camera off",
     chat: "Chat",
     toggleChat: "Open or close chat",
     closeChat: "Close chat",
@@ -141,25 +340,46 @@ const copy = {
     signalingRetrying: "Could not connect to the video channel. Retrying...",
     networkError: "A direct video connection could not be established due to the network. Skip or try again.",
     expiredError: "The matchmaking session expired. Start again.",
-    blockedNotice: "The call ended and this person is blocked for this session.",
+    blockedNotice: "The call ended and this person is blocked from matching with you again.",
     send: "Send",
     messageTooLong: "The message exceeds the allowed length.",
   },
   fr: {
     title: "WANAS Vidéo",
     subtitle: "Des rencontres spontanées, dans le respect et la sécurité",
+    onlineNow: "En ligne",
     otherPerson: "Votre partenaire",
     anonymous: "Anonyme",
     unknownCountry: "Pays non précisé",
     waiting: "Appuyez sur Démarrer pour trouver une personne",
-    ageNotice: "Réservé aux adultes de 18 ans et plus. Respectez les règles de la communauté et la vie privée de votre partenaire.",
+    instructionsTitle: "Avant de commencer",
+    instructionAge: "Réservé aux adultes de 18 ans et plus.",
+    instructionRespect: "Les contenus abusifs et le harcèlement sont interdits.",
+    instructionCamera: "Gardez la caméra visible dès le début.",
+    instructionBlock: "Toute infraction peut entraîner un bannissement.",
+    backHome: "Retour à l’accueil",
+    exitTitle: "Quitter la salle vidéo ?",
+    exitDescription: "En quittant maintenant, l’appel ou la recherche en cours prendra fin et les messages de cette session seront effacés.",
+    exitConfirm: "Terminer et quitter",
+    exitStay: "Rester dans l’appel",
+    exitFailed: "La connexion n’a pas pu être terminée. Réessayez.",
     report: "Signaler",
+    reportDisabled: "Vous pouvez signaler uniquement pendant une rencontre active.",
+    reportDialogTitle: "Signaler votre partenaire",
+    reportDialogDescription: "Choisissez un motif. Le signalement sera enregistré pour examen et cette personne ne pourra plus être mise en relation avec vous.",
+    reportReasonLabel: "Motif du signalement",
+    reportReasonHarassment: "Harcèlement ou comportement abusif",
+    reportReasonSexual: "Contenu sexuel ou nudité",
+    reportReasonHate: "Discours haineux ou menaces",
+    reportReasonSpam: "Arnaque ou spam",
+    reportReasonOther: "Autre",
+    reportSubmit: "Envoyer et terminer la rencontre",
+    reportCancel: "Annuler",
+    reportFailed: "L’enregistrement du signalement n’a pas pu être confirmé et l’appel est toujours ouvert. Vérifiez votre connexion et réessayez.",
     you: "Vous",
     cameraPlaceholder: "Votre aperçu apparaîtra ici après l'autorisation de la caméra",
     microphone: "Microphone",
     camera: "Caméra",
-    interests: "Vos centres d'intérêt",
-    interestList: ["Musique", "Voyage", "Cinéma", "Technologie", "Culture"],
     start: "Démarrer",
     requesting: "Demande d'autorisation...",
     searching: "Recherche d'une personne...",
@@ -168,6 +388,23 @@ const copy = {
     skip: "Passer et rechercher",
     endCall: "Terminer l'appel",
     smartMatch: "Mise en relation intelligente",
+    preferencesTitle: "Préférences de mise en relation",
+    languageTab: "Langue",
+    countryTab: "Pays",
+    all: "Tout",
+    languageAny: "Toutes les langues",
+    multiSelect: "Sélection multiple",
+    preferredLanguage: "Langue souhaitée",
+    preferredCountry: "Pays souhaité",
+    applyPreferences: "Appliquer",
+    resetPreferences: "Tout réinitialiser",
+    closePreferences: "Fermer les préférences",
+    preferenceFallback: "Aucun profil ne correspondait à vos préférences ; la recherche a été élargie.",
+    retry: "Réessayer",
+    microphoneOn: "Microphone activé",
+    microphoneOff: "Microphone désactivé",
+    cameraOn: "Caméra activée",
+    cameraOff: "Caméra désactivée",
     chat: "Discussion",
     toggleChat: "Ouvrir ou fermer la discussion",
     closeChat: "Fermer la discussion",
@@ -196,7 +433,7 @@ const copy = {
     signalingRetrying: "Connexion au canal vidéo impossible, nouvelle tentative...",
     networkError: "La connexion vidéo directe a échoué à cause du réseau. Réessayez ou passez.",
     expiredError: "La session de mise en relation a expiré. Recommencez.",
-    blockedNotice: "L'appel est terminé et cette personne est bloquée pour cette session.",
+    blockedNotice: "L'appel est terminé et cette personne ne pourra plus être mise en relation avec vous.",
     send: "Envoyer",
     messageTooLong: "Le message dépasse la longueur autorisée.",
   },
@@ -208,21 +445,61 @@ type VideoRoomProps = {
 
 export default function VideoRoom({ locale }: VideoRoomProps) {
   const text = copy[locale];
+  const router = useRouter();
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const remoteAudioContextRef = useRef<AudioContext | null>(null);
   const remoteGainRef = useRef<GainNode | null>(null);
+  const exitButtonRef = useRef<HTMLButtonElement>(null);
+  const preferencesButtonRef = useRef<HTMLButtonElement>(null);
+  const preferencesPopoverRef = useRef<HTMLElement>(null);
+  const shouldNavigateHomeRef = useRef(false);
   const [remoteVolume, setRemoteVolume] = useState(100);
   const [isRemoteMuted, setIsRemoteMuted] = useState(false);
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  const [isMobileLayout, setIsMobileLayout] = useState(false);
+  const [onlineCount, setOnlineCount] = useState<number | null>(null);
+  const isMobileLayout = useSyncExternalStore(
+    subscribeToMobileLayout,
+    getMobileLayoutSnapshot,
+    getServerMobileLayoutSnapshot,
+  );
+  const [isSessionMessagesHidden, setIsSessionMessagesHidden] = useState(false);
+  const [callDurationSeconds, setCallDurationSeconds] = useState(0);
   const [draftMessage, setDraftMessage] = useState("");
   const [isMicOn, setIsMicOn] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(true);
-  const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
-  const call = useVideoCall();
+  const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("harassment");
+  const [reportError, setReportError] = useState("");
+  const [isReporting, setIsReporting] = useState(false);
+  const [exitDialogState, setExitDialogState] = useState<
+    "closed" | "open" | "closing"
+  >("closed");
+  const [preferencesPopupState, setPreferencesPopupState] = useState<
+    "closed" | "open" | "closing"
+  >("closed");
+  const [preferencesTab, setPreferencesTab] = useState<"language" | "country">(
+    "country",
+  );
+  const [isMultipleSelection, setIsMultipleSelection] = useState(false);
+  const [preferredLanguages, setPreferredLanguages] = useState<string[]>([]);
+  const [preferredCountries, setPreferredCountries] = useState<string[]>([]);
+  const [draftLanguages, setDraftLanguages] = useState<string[]>([]);
+  const [draftCountries, setDraftCountries] = useState<string[]>([]);
+  const [isExiting, setIsExiting] = useState(false);
+  const [exitError, setExitError] = useState("");
+  const call = useVideoCall(locale);
   const hasCall = call.status === "connecting" || call.status === "connected";
+  const peerCountryCode = call.remotePeerProfile?.countryCode;
+  const peerCountryName = getCountryName(peerCountryCode, locale);
+  const peerDisplayName = call.remotePeerProfile
+    ? call.remotePeerProfile.isAnonymous
+      ? text.anonymous
+      : call.remotePeerProfile.name ?? text.anonymous
+    : call.status === "connected"
+      ? text.anonymous
+      : text.otherPerson;
+  const isRoomBusy = call.status !== "idle";
   const hasLocalVideoTrack =
     call.localStream?.getVideoTracks().some((track) => track.readyState === "live") ??
     false;
@@ -234,14 +511,134 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     false;
 
   useEffect(() => {
-    const mobileQuery = window.matchMedia("(max-width: 620px)");
-    const updateLayout = () => {
-      setIsMobileLayout(mobileQuery.matches);
-      setIsChatOpen(false);
+    if (!isSupabaseConfigured()) return;
+
+    const client = getSupabaseClient();
+    let active = true;
+    let onlineChannel: RealtimeChannel | null = null;
+    let onlineUserId: string | null = null;
+    let authEventTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const updateOnlineCount = (channel: RealtimeChannel) => {
+      if (!active || onlineChannel !== channel) return;
+      const state = channel.presenceState<{ user_id: string }>();
+      const activePresenceRefs = new Set(
+        Object.values(state)
+          .flat()
+          .map((presence) => presence.presence_ref)
+          .filter((presenceRef) => typeof presenceRef === "string"),
+      );
+      setOnlineCount(activePresenceRefs.size);
     };
-    updateLayout();
-    mobileQuery.addEventListener("change", updateLayout);
-    return () => mobileQuery.removeEventListener("change", updateLayout);
+
+    const removeOnlineChannel = (channel: RealtimeChannel) => {
+      void client
+        .removeChannel(channel)
+        .then((status) => {
+          if (status !== "ok") {
+            console.warn("Could not remove global online presence channel", status);
+          }
+        })
+        .catch((error: unknown) => {
+          console.warn("Could not remove global online presence channel", error);
+        });
+    };
+
+    const disconnectPresence = () => {
+      const previousChannel = onlineChannel;
+      onlineChannel = null;
+      onlineUserId = null;
+      setOnlineCount(null);
+      if (previousChannel) removeOnlineChannel(previousChannel);
+    };
+
+    const connectPresence = (userId: string) => {
+      if (onlineChannel && onlineUserId === userId) return;
+      disconnectPresence();
+
+      const channel = client.channel("wanas:presence", {
+        config: {
+          private: true,
+          presence: { key: userId },
+        },
+      });
+      onlineChannel = channel;
+      onlineUserId = userId;
+
+      channel
+        .on("presence", { event: "sync" }, () => updateOnlineCount(channel))
+        .on("presence", { event: "join" }, () => updateOnlineCount(channel))
+        .on("presence", { event: "leave" }, () => updateOnlineCount(channel))
+        .subscribe((status) => {
+          if (!active || onlineChannel !== channel) return;
+          if (status === "SUBSCRIBED") {
+            setOnlineCount(null);
+            void channel
+              .track({ user_id: userId, country: null })
+              .then((trackStatus) => {
+                if (!active || onlineChannel !== channel) return;
+                if (trackStatus !== "ok") {
+                  console.warn("Could not publish video room presence", trackStatus);
+                  setOnlineCount(null);
+                  return;
+                }
+                updateOnlineCount(channel);
+              })
+              .catch((error: unknown) => {
+                if (!active || onlineChannel !== channel) return;
+                console.warn("Could not publish video room presence", error);
+                setOnlineCount(null);
+              });
+          } else if (
+            status === "CHANNEL_ERROR" ||
+            status === "TIMED_OUT" ||
+            status === "CLOSED"
+          ) {
+            setOnlineCount(null);
+          }
+        });
+    };
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((event, session) => {
+      if (authEventTimer !== null) clearTimeout(authEventTimer);
+      authEventTimer = setTimeout(() => {
+        authEventTimer = null;
+        if (!active) return;
+        if (session?.user.id) {
+          connectPresence(session.user.id);
+        } else if (event === "SIGNED_OUT") {
+          disconnectPresence();
+        }
+      }, 0);
+    });
+
+    void client.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          console.warn("Could not read the session for online presence", error);
+          return;
+        }
+        if (data.session?.user.id) connectPresence(data.session.user.id);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          console.warn("Could not read the session for online presence", error);
+        }
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+      if (authEventTimer !== null) clearTimeout(authEventTimer);
+      const channel = onlineChannel;
+      onlineChannel = null;
+      onlineUserId = null;
+      if (channel) removeOnlineChannel(channel);
+    };
   }, []);
 
   useEffect(() => {
@@ -326,6 +723,155 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     }
   }, [call.remoteStream, isRemoteMuted, remoteVolume]);
 
+  useEffect(() => {
+    if (call.status !== "connected") {
+      const resetTimer = window.setTimeout(() => setCallDurationSeconds(0), 0);
+      return () => window.clearTimeout(resetTimer);
+    }
+
+    const resetTimer = window.setTimeout(() => setCallDurationSeconds(0), 0);
+    const timer = window.setInterval(() => {
+      setCallDurationSeconds((seconds) => seconds + 1);
+    }, 1000);
+    return () => {
+      window.clearTimeout(resetTimer);
+      window.clearInterval(timer);
+    };
+  }, [call.status]);
+
+  const visibleMessages =
+    isSessionMessagesHidden && call.status !== "connected" ? [] : call.messages;
+  const matchPreferences = {
+    preferredLanguages,
+    preferredCountries,
+  };
+  const activePreferenceCount =
+    Number(preferredLanguages.length > 0) +
+    Number(preferredCountries.length > 0);
+
+  const startVideoMatch = () => {
+    void call.start([], false, matchPreferences);
+  };
+
+  const startAudioOnlyMatch = () => {
+    void call.startAudioOnly([], matchPreferences);
+  };
+
+  const togglePreferencesPopup = () => {
+    if (preferencesPopupState === "open") {
+      setPreferencesPopupState("closing");
+      return;
+    }
+    setDraftLanguages(preferredLanguages);
+    setDraftCountries(preferredCountries);
+    setPreferencesTab("country");
+    setPreferencesPopupState("open");
+  };
+
+  const closePreferencesPopup = () => {
+    if (preferencesPopupState === "open") {
+      setPreferencesPopupState("closing");
+    }
+  };
+
+  const applyMatchPreferences = () => {
+    setPreferredLanguages(draftLanguages);
+    setPreferredCountries(draftCountries);
+    closePreferencesPopup();
+  };
+
+  const resetMatchPreferences = () => {
+    setDraftLanguages([]);
+    setDraftCountries([]);
+    setPreferredLanguages([]);
+    setPreferredCountries([]);
+    setPreferencesTab("country");
+    closePreferencesPopup();
+  };
+
+  const clearCurrentPreference = () => {
+    if (preferencesTab === "language") {
+      setDraftLanguages([]);
+    } else {
+      setDraftCountries([]);
+    }
+  };
+
+  const toggleMultipleSelection = () => {
+    const nextIsMultiple = !isMultipleSelection;
+    setIsMultipleSelection(nextIsMultiple);
+    if (!nextIsMultiple) {
+      setDraftLanguages((current) => current.slice(0, 1));
+      setDraftCountries((current) => current.slice(0, 1));
+    }
+  };
+
+  const chooseLanguage = (language: string) => {
+    setDraftLanguages((current) => {
+      if (!isMultipleSelection) {
+        return current[0] === language ? current : [language];
+      }
+      return current.includes(language)
+        ? current.filter((value) => value !== language)
+        : [...current, language];
+    });
+  };
+
+  const chooseCountry = (country: string) => {
+    setDraftCountries((current) => {
+      if (!isMultipleSelection) {
+        return current[0] === country ? current : [country];
+      }
+      return current.includes(country)
+        ? current.filter((value) => value !== country)
+        : [...current, country];
+    });
+  };
+
+  const handlePreferencesAnimationEnd = (
+    event: AnimationEvent<HTMLElement>,
+  ) => {
+    const activeAnimations = window
+      .getComputedStyle(event.currentTarget)
+      .animationName.split(",")
+      .map((name) => name.trim());
+    if (
+      event.target !== event.currentTarget ||
+      !activeAnimations.includes(event.animationName) ||
+      preferencesPopupState !== "closing"
+    ) {
+      return;
+    }
+    setPreferencesPopupState("closed");
+    preferencesButtonRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (preferencesPopupState !== "open") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPreferencesPopupState("closing");
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !preferencesPopoverRef.current?.contains(target) &&
+        !preferencesButtonRef.current?.contains(target)
+      ) {
+        setPreferencesPopupState("closing");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [preferencesPopupState]);
+
   const resumeRemoteAudio = () => {
     const context = remoteAudioContextRef.current;
     if (context?.state === "suspended") {
@@ -351,14 +897,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     setIsCameraOn(nextState);
   };
 
-  const toggleInterest = (interest: string) => {
-    setSelectedInterests((current) =>
-      current.includes(interest)
-        ? current.filter((item) => item !== interest)
-        : [...current, interest],
-    );
-  };
-
   const handleSendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (draftMessage.trim().length > 2000) return;
@@ -367,14 +905,104 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
 
   const handleSkip = () => {
     setDraftMessage("");
-    setIsChatOpen(false);
+    setIsSessionMessagesHidden(true);
     void call.skip();
   };
 
   const handleEndCall = () => {
     setDraftMessage("");
-    setIsChatOpen(false);
+    setIsSessionMessagesHidden(true);
     void call.endCall();
+  };
+
+  const handleReport = () => {
+    if (!hasCall) return;
+    setReportError("");
+    setIsReportDialogOpen(true);
+  };
+
+  const closeExitDialog = () => {
+    if (exitDialogState !== "open" || isExiting) return;
+    setExitDialogState("closing");
+  };
+
+  const finishExit = async (closeBeforeNavigation: boolean) => {
+    if (isExiting) return;
+    setIsExiting(true);
+    setExitError("");
+    setDraftMessage("");
+    setIsSessionMessagesHidden(true);
+
+    try {
+      await call.endCall();
+      if (closeBeforeNavigation) {
+        shouldNavigateHomeRef.current = true;
+        setExitDialogState("closing");
+      } else {
+        router.replace(localizedPath(locale, "/"));
+      }
+    } catch (error) {
+      console.error("Could not end the video room before leaving", error);
+      setExitError(text.exitFailed);
+      setIsExiting(false);
+      setExitDialogState("open");
+    }
+  };
+
+  const handleExitDialogAnimationEnd = (
+    event: AnimationEvent<HTMLDivElement>,
+  ) => {
+    if (
+      event.target !== event.currentTarget ||
+      event.animationName !== "exitOverlayOut" ||
+      exitDialogState !== "closing"
+    ) {
+      return;
+    }
+
+    setExitDialogState("closed");
+    if (shouldNavigateHomeRef.current) {
+      shouldNavigateHomeRef.current = false;
+      router.replace(localizedPath(locale, "/"));
+      return;
+    }
+    exitButtonRef.current?.focus();
+  };
+
+  const handleExitRequest = () => {
+    setExitError("");
+    if (isRoomBusy) {
+      setExitDialogState("open");
+      return;
+    }
+    void finishExit(false);
+  };
+
+  const submitReport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!hasCall || isReporting) return;
+    setIsReporting(true);
+    setReportError("");
+    try {
+      const reportReasons: Record<string, string> = {
+        harassment: text.reportReasonHarassment,
+        sexual: text.reportReasonSexual,
+        hate: text.reportReasonHate,
+        spam: text.reportReasonSpam,
+        other: text.reportReasonOther,
+      };
+      await call.reportAndBlock(
+        reportReasons[reportReason] ?? text.reportReasonOther,
+      );
+      setDraftMessage("");
+      setIsSessionMessagesHidden(true);
+      setIsReportDialogOpen(false);
+    } catch (error) {
+      console.error("Could not submit video report", error);
+      setReportError(text.reportFailed);
+    } finally {
+      setIsReporting(false);
+    }
   };
 
   const isPrivacyCurtainVisible =
@@ -391,6 +1019,10 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     connected: text.connected,
     ending: text.disconnected,
   }[call.status];
+  const formattedOnlineCount =
+    onlineCount === null
+      ? "—"
+      : new Intl.NumberFormat(locale).format(onlineCount);
 
   const callError = call.error
     ? {
@@ -407,6 +1039,14 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
         expired: text.expiredError,
       }[call.error]
     : null;
+  const hasStatusNotice = Boolean(
+    callError ||
+      call.isRetryingSignaling ||
+      call.mediaNotice ||
+      call.notice === "blocked" ||
+      call.notice === "preference-fallback" ||
+      draftMessage.trim().length > 2000,
+  );
 
   return (
     <main
@@ -417,17 +1057,47 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
       <header className={styles.header}>
         <div className={styles.brand}>
           <span className={styles.brandIcon} aria-hidden="true">
-            <Video size={20} />
+            <BrandMark size={22} />
           </span>
-          <div>
+          <div className={styles.brandText}>
             <h1>{text.title}</h1>
             <p>{text.subtitle}</p>
           </div>
         </div>
         <div className={styles.headerActions}>
-          <span className={styles.readyBadge}>
+          {hasCall && (
+            <span className={styles.peerIdentityBadge}>
+              <CountryFlagIcon
+                className={styles.peerFlag}
+                countryCode={peerCountryCode}
+                label={peerCountryName ?? text.unknownCountry}
+              />
+              <span className={styles.peerName} dir="auto">
+                {peerDisplayName}
+              </span>
+            </span>
+          )}
+          {call.status === "connected" && (
+            <span className={styles.callTimer} aria-label={text.connected}>
+              <span className={styles.readyDot} />
+              {String(Math.floor(callDurationSeconds / 60)).padStart(2, "0")}:
+              {String(callDurationSeconds % 60).padStart(2, "0")}
+            </span>
+          )}
+          <span className={styles.readyBadge} role="status">
             <span className={styles.readyDot} />
-            {connectionLabel}
+            <span>{connectionLabel}</span>
+          </span>
+          <span
+            aria-label={`${text.onlineNow}: ${formattedOnlineCount}`}
+            aria-live="polite"
+            className={styles.onlineNowBadge}
+            role="status"
+            title={text.onlineNow}
+          >
+            <Users aria-hidden="true" size={14} />
+            <span className={styles.onlineNowLabel}>{text.onlineNow}</span>
+            <strong>{formattedOnlineCount}</strong>
           </span>
           {call.usingFakeCamera && (
             <span className={styles.fakeCameraBadge} role="status">
@@ -435,6 +1105,21 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
             </span>
           )}
           <ThemeToggle />
+          <button
+            aria-label={text.backHome}
+            className={styles.exitButton}
+            onClick={handleExitRequest}
+            ref={exitButtonRef}
+            title={text.backHome}
+            type="button"
+          >
+            {locale === "ar" ? (
+              <ArrowRight aria-hidden="true" size={16} />
+            ) : (
+              <ArrowLeft aria-hidden="true" size={16} />
+            )}
+            <span>{text.backHome}</span>
+          </button>
         </div>
       </header>
 
@@ -442,32 +1127,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
         <section className={styles.mainColumn} aria-label={text.title}>
           <div className={styles.videoGrid}>
             <article className={`${styles.videoCard} ${styles.remoteCard}`}>
-              <div className={`${styles.cardHeading} ${styles.peerCardHeading}`}>
-                <div className={styles.peerHeadingDetails}>
-                  <span>{text.otherPerson}</span>
-                  {hasCall && (
-                    <span className={styles.peerIdentityBadge}>
-                      <span
-                        aria-label={
-                          call.remotePeerProfile?.countryCode ??
-                          text.unknownCountry
-                        }
-                        className={styles.peerFlag}
-                        role="img"
-                      >
-                        {getCountryFlag(call.remotePeerProfile?.countryCode) ?? (
-                          <Globe2 size={14} aria-hidden="true" />
-                        )}
-                      </span>
-                      <span className={styles.peerName} dir="auto">
-                        {call.remotePeerProfile?.isAnonymous
-                          ? text.anonymous
-                          : call.remotePeerProfile?.name ?? text.anonymous}
-                      </span>
-                    </span>
-                  )}
-                </div>
-              </div>
               <div className={styles.remotePreview}>
                 {call.remoteStream && hasRemoteVideoTrack ? (
                   <video
@@ -477,29 +1136,51 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                     playsInline
                     muted
                   />
+                ) : call.remoteStream ? (
+                  <>
+                    <video
+                      ref={remoteVideoRef}
+                      autoPlay
+                      aria-hidden="true"
+                      className={styles.audioOnlyMedia}
+                      muted
+                      playsInline
+                    />
+                    <span className={styles.previewIcon} aria-hidden="true">
+                      <Mic size={26} />
+                    </span>
+                    <p>{text.remoteAudioOnly}</p>
+                  </>
                 ) : (
                   <>
-                    {call.remoteStream && (
-                      <video
-                        ref={remoteVideoRef}
-                        autoPlay
-                        aria-hidden="true"
-                        className={styles.audioOnlyMedia}
-                        muted
-                        playsInline
-                      />
-                    )}
                     <span className={styles.previewIcon} aria-hidden="true">
-                      {call.remoteStream ? <Mic size={26} /> : <Video size={30} />}
+                      <Video size={30} />
                     </span>
-                    <p>
-                      {call.remoteStream ? text.remoteAudioOnly : text.waiting}
-                    </p>
+                    <p>{text.waiting}</p>
                   </>
                 )}
-                <span className={styles.watermark} aria-hidden="true">
-                  <BrandMark size={24} />
-                </span>
+                <div className={styles.remoteTopline}>
+                  <div className={styles.remotePeerIdentity}>
+                    <CountryFlagIcon
+                      className={styles.remotePeerFlag}
+                      countryCode={peerCountryCode}
+                      label={peerCountryName ?? text.unknownCountry}
+                    />
+                    <span className={styles.remotePeerDetails}>
+                      <span className={styles.remotePeerName} dir="auto">
+                        {peerDisplayName}
+                      </span>
+                      {peerCountryName && (
+                        <span className={styles.remotePeerCountry} dir="auto">
+                          {peerCountryName}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  {call.status === "connected" && (
+                    <span className={styles.connectionBadge}>{text.connected}</span>
+                  )}
+                </div>
                 <audio
                   ref={remoteAudioRef}
                   autoPlay
@@ -516,67 +1197,113 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                   <span className={styles.privacySpinner} aria-hidden="true" />
                   <span>{connectionLabel}</span>
                 </div>
-                <div className={styles.remoteAudioControl}>
-                  <button
-                    aria-label={isRemoteMuted ? text.unmuteRemote : text.muteRemote}
-                    aria-pressed={isRemoteMuted}
-                    className={styles.volumeButton}
-                    onClick={() => {
-                      setIsRemoteMuted((current) => !current);
-                      resumeRemoteAudio();
-                    }}
-                    type="button"
-                  >
-                    {isRemoteMuted ? (
-                      <VolumeX size={17} aria-hidden="true" />
-                    ) : (
-                      <Volume2 size={17} aria-hidden="true" />
+                {hasStatusNotice && (
+                  <div className={styles.noticeStack} role="status">
+                    {callError && <p className={styles.notice}>{callError}</p>}
+                    {call.isRetryingSignaling && (
+                      <p className={styles.notice}>{text.signalingRetrying}</p>
                     )}
-                  </button>
-                  <label className={styles.volumeSlider}>
-                    <span className={styles.visuallyHidden}>{text.remoteVolume}</span>
-                    <input
-                      aria-label={text.remoteVolume}
-                      max={100}
-                      min={0}
-                      onChange={(event) => {
-                        setRemoteVolume(Number(event.target.value));
+                    {call.mediaNotice && (
+                      <p className={styles.notice}>
+                        {call.mediaNotice === "audio-only"
+                          ? text.audioOnlyNotice
+                          : call.mediaNotice === "fake-camera"
+                            ? text.fakeCameraNotice
+                            : text.videoOnlyNotice}
+                      </p>
+                    )}
+                    {call.notice === "blocked" && (
+                      <p className={styles.notice}>{text.blockedNotice}</p>
+                    )}
+                    {call.notice === "preference-fallback" && (
+                      <p className={styles.notice}>{text.preferenceFallback}</p>
+                    )}
+                    {draftMessage.trim().length > 2000 && (
+                      <p className={styles.notice}>{text.messageTooLong}</p>
+                    )}
+                  </div>
+                )}
+                <div className={styles.remoteBottomRail}>
+                  <span className={styles.watermark} aria-hidden="true">
+                    <BrandMark size={30} />
+                  </span>
+                  <div
+                    aria-hidden={isMobileLayout}
+                    className={styles.remoteAudioControl}
+                    inert={isMobileLayout}
+                  >
+                    <button
+                      aria-label={isRemoteMuted ? text.unmuteRemote : text.muteRemote}
+                      aria-pressed={isRemoteMuted}
+                      className={styles.volumeButton}
+                      onClick={() => {
+                        setIsRemoteMuted((current) => !current);
                         resumeRemoteAudio();
                       }}
-                      type="range"
-                      value={remoteVolume}
-                    />
-                  </label>
-                  <span className={styles.volumeValue} aria-hidden="true">
-                    {remoteVolume}%
-                  </span>
-                  <span
-                    className={styles.audioWave}
-                    data-active={!isRemoteMuted && remoteVolume > 0}
-                    aria-hidden="true"
+                      type="button"
+                    >
+                      {isRemoteMuted || remoteVolume === 0 ? (
+                        <VolumeX size={18} aria-hidden="true" />
+                      ) : (
+                        <Volume2 size={18} aria-hidden="true" />
+                      )}
+                    </button>
+                    <label className={styles.volumeSlider}>
+                      <span className={styles.visuallyHidden}>
+                        {text.remoteVolume}
+                      </span>
+                      <input
+                        aria-label={text.remoteVolume}
+                        max={100}
+                        min={0}
+                        onChange={(event) => {
+                          setRemoteVolume(Number(event.target.value));
+                          resumeRemoteAudio();
+                        }}
+                        type="range"
+                        value={remoteVolume}
+                      />
+                    </label>
+                    <span className={styles.volumeValue} aria-hidden="true">
+                      {remoteVolume}%
+                    </span>
+                  </div>
+                  <button
+                    aria-label={text.report}
+                    className={styles.reportButton}
+                    disabled={!hasCall}
+                    onClick={handleReport}
+                    title={!hasCall ? text.reportDisabled : undefined}
+                    type="button"
                   >
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                  </span>
+                    <Flag size={16} aria-hidden="true" />
+                    <span>{text.report}</span>
+                  </button>
                 </div>
-              </div>
-              <div className={styles.ageNotice}>
-                <ShieldCheck size={17} aria-hidden="true" />
-                <p>{text.ageNotice}</p>
               </div>
             </article>
 
             <article className={`${styles.videoCard} ${styles.localCard}`}>
-              <div className={styles.cardHeading}>
-                <span>{text.you}</span>
-                <span className={styles.connectionBadge}>
-                  {call.localStream ? connectionLabel : text.disconnected}
-                </span>
-              </div>
               <div className={styles.localPreview}>
-                {call.localStream && hasLocalVideoTrack && isCameraOn ? (
+                {call.status === "idle" ? (
+                  <section
+                    className={styles.instructionCard}
+                    aria-label={text.instructionsTitle}
+                  >
+                    <div className={styles.instructionHeading}>
+                      <span className={styles.ageBadge}>18+</span>
+                      <h2>{text.instructionsTitle}</h2>
+                    </div>
+                    <ul>
+                      <li>{text.instructionAge}</li>
+                      <li>{text.instructionRespect}</li>
+                      <li>{text.instructionCamera}</li>
+                    </ul>
+                    <p className={styles.instructionWarning}>
+                      {text.instructionBlock}
+                    </p>
+                  </section>
+                ) : call.localStream && hasLocalVideoTrack && isCameraOn ? (
                   <video
                     ref={localVideoRef}
                     autoPlay
@@ -596,197 +1323,83 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                     </p>
                   </div>
                 )}
+                <span className={styles.localLabel}>{text.you}</span>
+              </div>
+              <div className={styles.deviceControls}>
+                <button
+                  aria-label={`${text.camera}: ${isCameraOn ? text.cameraOn : text.cameraOff}`}
+                  aria-pressed={isCameraOn}
+                  className={isCameraOn ? styles.deviceButton : styles.deviceOff}
+                  disabled={Boolean(call.localStream && !hasLocalVideoTrack)}
+                  onClick={toggleCamera}
+                  type="button"
+                >
+                  {isCameraOn ? <Camera size={17} /> : <CameraOff size={17} />}
+                  <span>{isCameraOn ? text.cameraOn : text.cameraOff}</span>
+                </button>
+                <button
+                  aria-label={`${text.microphone}: ${isMicOn ? text.microphoneOn : text.microphoneOff}`}
+                  aria-pressed={isMicOn}
+                  className={isMicOn ? styles.deviceButton : styles.deviceOff}
+                  disabled={Boolean(call.localStream && !hasLocalAudioTrack)}
+                  onClick={toggleMicrophone}
+                  type="button"
+                >
+                  {isMicOn ? <Mic size={17} /> : <MicOff size={17} />}
+                  <span>{isMicOn ? text.microphoneOn : text.microphoneOff}</span>
+                </button>
+                {call.canStartAudioOnly && (
+                  <button
+                    className={styles.audioOnlyButton}
+                    disabled={call.status !== "idle"}
+                    onClick={startAudioOnlyMatch}
+                    type="button"
+                  >
+                    <Mic size={16} aria-hidden="true" />
+                    <span>{text.audioOnlyButton}</span>
+                  </button>
+                )}
+                {callError && call.status === "idle" && (
+                  <button
+                    className={styles.retryButton}
+                    onClick={startVideoMatch}
+                    type="button"
+                  >
+                    <LoaderCircle size={16} aria-hidden="true" />
+                    <span>{text.retry}</span>
+                  </button>
+                )}
+                {(hasCall || call.status === "searching") && (
+                  <button
+                    className={styles.endCallButton}
+                    onClick={handleEndCall}
+                    title={text.endCall}
+                    type="button"
+                  >
+                    <PhoneOff size={16} aria-hidden="true" />
+                    <span>{text.endCall}</span>
+                  </button>
+                )}
               </div>
             </article>
           </div>
 
-          <section className={styles.matchingCard} aria-label={text.interests}>
-            <div className={styles.interestHeading}>
-              <div>
-                <h2>{text.interests}</h2>
-                <p>{text.interestList.join(" · ")}</p>
-              </div>
-              <Sparkles size={20} aria-hidden="true" />
-            </div>
-            <div className={styles.interestList}>
-              {text.interestList.map((interest, index) => {
-                const interestId = INTEREST_IDS[index];
-                return (
-                  <button
-                    aria-pressed={selectedInterests.includes(interestId)}
-                    className={
-                      selectedInterests.includes(interestId)
-                        ? styles.interestSelected
-                        : styles.interestChip
-                    }
-                    key={interestId}
-                    onClick={() => toggleInterest(interestId)}
-                    type="button"
-                  >
-                    {interest}
-                  </button>
-                );
-              })}
-            </div>
-            <div className={styles.matchActions}>
-              <button
-                aria-label={text.microphone}
-                aria-pressed={isMicOn}
-                className={isMicOn ? styles.deviceButton : styles.deviceOff}
-                disabled={Boolean(call.localStream && !hasLocalAudioTrack)}
-                onClick={toggleMicrophone}
-                type="button"
-              >
-                {isMicOn ? <Mic size={17} /> : <MicOff size={17} />}
-                <span>{text.microphone}</span>
-              </button>
-              <button
-                aria-label={text.camera}
-                aria-pressed={isCameraOn}
-                className={isCameraOn ? styles.deviceButton : styles.deviceOff}
-                disabled={Boolean(call.localStream && !hasLocalVideoTrack)}
-                onClick={toggleCamera}
-                type="button"
-              >
-                {isCameraOn ? <Camera size={17} /> : <CameraOff size={17} />}
-                <span>{text.camera}</span>
-              </button>
-              <button
-                className={styles.reportButton}
-                disabled={!hasCall}
-                onClick={() => void call.reportAndBlock()}
-                type="button"
-              >
-                <Flag size={15} aria-hidden="true" />
-                <span>{text.report}</span>
-              </button>
-              <button
-                aria-expanded={isChatOpen}
-                aria-label={text.toggleChat}
-                className={styles.chatToggle}
-                onClick={() => setIsChatOpen((current) => !current)}
-                type="button"
-              >
-                <MessageCircle size={17} aria-hidden="true" />
-                <span>{text.chat}</span>
-              </button>
-              <button
-                className={styles.startButton}
-                disabled={call.status !== "idle"}
-                onClick={() => void call.start()}
-                type="button"
-              >
-                <Play size={17} aria-hidden="true" />
-                {call.status === "requesting"
-                  ? text.requesting
-                  : call.status === "searching"
-                    ? text.searching
-                    : call.status === "connecting"
-                      ? text.connecting
-                      : call.status === "connected"
-                        ? text.connected
-                        : text.start}
-              </button>
-              <button
-                className={styles.secondaryButton}
-                disabled={call.status === "idle" || call.status === "requesting"}
-                onClick={handleSkip}
-                type="button"
-              >
-                <SkipForward size={17} aria-hidden="true" />
-                {text.skip}
-              </button>
-              {(hasCall || call.status === "searching") && (
-                <button
-                  className={styles.endCallButton}
-                  onClick={handleEndCall}
-                  type="button"
-                >
-                  <PhoneOff size={17} aria-hidden="true" />
-                  {text.endCall}
-                </button>
-              )}
-              <button
-                className={styles.smartButton}
-                disabled={call.status !== "idle" || selectedInterests.length === 0}
-                onClick={() => void call.start(selectedInterests)}
-                type="button"
-              >
-                <Sparkles size={17} aria-hidden="true" />
-                {text.smartMatch}
-              </button>
-            </div>
-            {callError && (
-              <p className={styles.notice} role="status">
-                {callError}
-              </p>
-            )}
-            {call.isRetryingSignaling && (
-              <p className={styles.notice} role="status" aria-live="polite">
-                {text.signalingRetrying}
-              </p>
-            )}
-            {call.mediaNotice && (
-              <p className={styles.notice} role="status">
-                {call.mediaNotice === "audio-only"
-                  ? text.audioOnlyNotice
-                  : call.mediaNotice === "fake-camera"
-                    ? text.fakeCameraNotice
-                    : text.videoOnlyNotice}
-              </p>
-            )}
-            {call.canStartAudioOnly && (
-              <button
-                className={`${styles.secondaryButton} ${styles.audioOnlyButton}`}
-                disabled={call.status !== "idle"}
-                onClick={() =>
-                  void call.startAudioOnly(selectedInterests)
-                }
-                type="button"
-              >
-                <Mic size={17} aria-hidden="true" />
-                {text.audioOnlyButton}
-              </button>
-            )}
-            {call.notice === "blocked" && (
-              <p className={styles.notice} role="status">
-                {text.blockedNotice}
-              </p>
-            )}
-            {draftMessage.trim().length > 2000 && (
-              <p className={styles.notice} role="status">
-                {text.messageTooLong}
-              </p>
-            )}
-          </section>
         </section>
 
-        <aside
-          aria-hidden={isMobileLayout && !isChatOpen}
-          className={`${styles.chatCard} ${isChatOpen ? styles.chatOpen : ""}`}
-          inert={isMobileLayout && !isChatOpen}
-          aria-label={text.chat}
-        >
+        <aside className={styles.chatCard} aria-label={text.chat}>
           <div className={styles.chatHeading}>
             <span className={styles.chatIcon} aria-hidden="true">
               <MessageCircle size={18} />
             </span>
-            <div>
-              <h2>{text.chat}</h2>
-              <p>{connectionLabel}</p>
-            </div>
-            <button
-              aria-label={text.closeChat}
-              className={styles.chatCloseButton}
-              onClick={() => setIsChatOpen(false)}
-              type="button"
-            >
-              <ChevronDown size={18} aria-hidden="true" />
-            </button>
+            <h2>{text.chat}</h2>
+            <span className={styles.chatStatus} role="status">
+              <span className={styles.readyDot} />
+              {connectionLabel}
+            </span>
           </div>
-          <div className={styles.chatMessages}>
-            {call.messages.length ? (
-              call.messages.map((message) => (
+          <div className={styles.chatMessages} aria-live="polite">
+            {visibleMessages.length ? (
+              visibleMessages.map((message) => (
                 <p
                   className={
                     message.mine ? styles.ownMessage : styles.partnerMessage
@@ -797,25 +1410,364 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 </p>
               ))
             ) : (
-              <p>{text.chatPlaceholder}</p>
+              <p className={styles.chatPlaceholder}>{text.chatPlaceholder}</p>
             )}
           </div>
-          <form className={styles.chatComposer} onSubmit={handleSendMessage}>
-            <input
-              aria-label={text.messagePlaceholder}
-              disabled={!hasCall}
-              maxLength={2000}
-              onChange={(event) => setDraftMessage(event.target.value)}
-              placeholder={text.messagePlaceholder}
-              value={draftMessage}
-              type="text"
-            />
-            <button aria-label={text.send} disabled={!hasCall} type="submit">
-              <MessageCircle size={17} aria-hidden="true" />
-            </button>
-          </form>
         </aside>
       </div>
+
+      <footer
+        className={styles.actionBar}
+        data-preferences-open={
+          preferencesPopupState !== "closed" ? "true" : undefined
+        }
+      >
+        <div className={styles.primaryControls}>
+          {call.status === "idle" ? (
+            <button
+              className={styles.startButton}
+              onClick={startVideoMatch}
+              type="button"
+            >
+              <Play size={18} aria-hidden="true" />
+              <span>{text.start}</span>
+            </button>
+          ) : (
+            <button
+              className={styles.startButton}
+              disabled={call.status === "requesting" || call.status === "ending"}
+              onClick={handleSkip}
+              title={`${text.skip} (Esc)`}
+              type="button"
+            >
+              {call.status === "searching" || call.status === "connecting" ? (
+                <LoaderCircle className={styles.actionSpinner} size={18} />
+              ) : (
+                <SkipForward size={18} aria-hidden="true" />
+              )}
+              <span>{text.skip}</span>
+              <kbd className={styles.escapeHint}>Esc</kbd>
+            </button>
+          )}
+        </div>
+        <div className={styles.smartActions}>
+          <button
+            aria-expanded={preferencesPopupState === "open"}
+            aria-controls="video-match-preferences"
+            aria-label={
+              activePreferenceCount
+                ? `${text.smartMatch} (${activePreferenceCount})`
+                : text.smartMatch
+            }
+            className={styles.smartButton}
+            disabled={call.status !== "idle"}
+            onClick={togglePreferencesPopup}
+            ref={preferencesButtonRef}
+            type="button"
+          >
+            <Globe size={17} aria-hidden="true" />
+            <span>{text.smartMatch}</span>
+            {activePreferenceCount > 0 && (
+              <span aria-hidden="true" className={styles.preferenceBadge}>
+                {activePreferenceCount}
+              </span>
+            )}
+          </button>
+          {preferencesPopupState !== "closed" && (
+              <section
+                aria-labelledby="video-match-preferences-title"
+                className={`${styles.preferencesPopover} ${
+                  preferencesPopupState === "closing"
+                    ? styles.preferencesPopoverClosing
+                    : ""
+                }`}
+                id="video-match-preferences"
+                onAnimationEnd={handlePreferencesAnimationEnd}
+                ref={preferencesPopoverRef}
+                role="dialog"
+              >
+                <div className={styles.preferencesHeader}>
+                  <h2 id="video-match-preferences-title">
+                    <Globe size={16} aria-hidden="true" />
+                    {text.preferencesTitle}
+                  </h2>
+                  <button
+                    aria-label={text.closePreferences}
+                    className={styles.preferencesCloseButton}
+                    onClick={closePreferencesPopup}
+                    type="button"
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </div>
+                <div
+                  aria-label={text.preferencesTitle}
+                  className={styles.preferencesTabs}
+                  role="group"
+                >
+                  <button
+                    aria-pressed={preferencesTab === "language"}
+                    className={
+                      preferencesTab === "language"
+                        ? styles.preferencesTabActive
+                        : ""
+                    }
+                    onClick={() => setPreferencesTab("language")}
+                    type="button"
+                  >
+                    {text.languageTab}
+                  </button>
+                  <button
+                    aria-pressed={preferencesTab === "country"}
+                    className={
+                      preferencesTab === "country"
+                        ? styles.preferencesTabActive
+                        : ""
+                    }
+                    onClick={() => setPreferencesTab("country")}
+                    type="button"
+                  >
+                    {text.countryTab}
+                  </button>
+                </div>
+                <label className={styles.multiSelectToggle}>
+                  <span>{text.multiSelect}</span>
+                  <input
+                    checked={isMultipleSelection}
+                    onChange={toggleMultipleSelection}
+                    type="checkbox"
+                  />
+                  <span aria-hidden="true" className={styles.multiSelectTrack}>
+                    <span />
+                  </span>
+                </label>
+                <div className={styles.preferencePicker}>
+                  <button
+                    aria-pressed={
+                      preferencesTab === "language"
+                        ? draftLanguages.length === 0
+                        : draftCountries.length === 0
+                    }
+                    className={styles.preferencesAllButton}
+                    onClick={clearCurrentPreference}
+                    type="button"
+                  >
+                    <Globe2 size={16} aria-hidden="true" />
+                    <span>
+                      {preferencesTab === "language"
+                        ? text.languageAny
+                        : text.all}
+                    </span>
+                  </button>
+                  <div
+                    aria-label={
+                      preferencesTab === "language"
+                        ? text.preferredLanguage
+                        : text.preferredCountry
+                    }
+                    className={`${styles.preferenceGrid} ${
+                      preferencesTab === "country"
+                        ? styles.countryPreferenceGrid
+                        : styles.languagePreferenceGrid
+                    }`}
+                    role="group"
+                  >
+                    {(preferencesTab === "language"
+                      ? LANGUAGE_OPTIONS
+                      : COUNTRY_OPTIONS
+                    ).map((option) => {
+                      const selected =
+                        preferencesTab === "language"
+                          ? draftLanguages.includes(option.value)
+                          : draftCountries.includes(option.value);
+                      return (
+                        <button
+                          aria-pressed={selected}
+                          className={`${styles.preferenceOption} ${
+                            selected ? styles.preferenceOptionSelected : ""
+                          }`}
+                          key={option.value}
+                          onClick={() => {
+                            if (preferencesTab === "language") {
+                              chooseLanguage(option.value);
+                            } else {
+                              chooseCountry(option.value);
+                            }
+                          }}
+                          title={option.labels[locale]}
+                          type="button"
+                        >
+                          {preferencesTab === "country" && (
+                            <CountryFlagIcon
+                              className={styles.countryFlag}
+                              countryCode={option.value}
+                            />
+                          )}
+                          <span>{option.labels[locale]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className={styles.preferencesActions}>
+                  <button onClick={applyMatchPreferences} type="button">
+                    {text.applyPreferences}
+                  </button>
+                  <button onClick={resetMatchPreferences} type="button">
+                    {text.resetPreferences}
+                  </button>
+                </div>
+              </section>
+          )}
+        </div>
+        <form className={styles.chatComposer} onSubmit={handleSendMessage}>
+          <input
+            aria-label={text.messagePlaceholder}
+            disabled={!hasCall}
+            maxLength={2000}
+            onChange={(event) => setDraftMessage(event.target.value)}
+            placeholder={text.messagePlaceholder}
+            value={draftMessage}
+            type="text"
+          />
+          <button aria-label={text.send} disabled={!hasCall} type="submit">
+            <MessageCircle size={17} aria-hidden="true" />
+            <span>{text.send}</span>
+          </button>
+        </form>
+      </footer>
+
+      {isReportDialogOpen && (
+        <div className={styles.reportDialogBackdrop}>
+          <section
+            aria-describedby="video-report-description"
+            aria-labelledby="video-report-title"
+            aria-modal="true"
+            className={styles.reportDialog}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+              if (event.key === "Escape" && !isReporting) {
+                setIsReportDialogOpen(false);
+                setReportError("");
+              }
+            }}
+            role="dialog"
+          >
+            <h2 id="video-report-title">{text.reportDialogTitle}</h2>
+            <p id="video-report-description">{text.reportDialogDescription}</p>
+            <form onSubmit={submitReport}>
+              <label htmlFor="video-report-reason">{text.reportReasonLabel}</label>
+              <select
+                autoFocus
+                disabled={isReporting}
+                id="video-report-reason"
+                onChange={(event) => setReportReason(event.target.value)}
+                value={reportReason}
+              >
+                <option value="harassment">{text.reportReasonHarassment}</option>
+                <option value="sexual">{text.reportReasonSexual}</option>
+                <option value="hate">{text.reportReasonHate}</option>
+                <option value="spam">{text.reportReasonSpam}</option>
+                <option value="other">{text.reportReasonOther}</option>
+              </select>
+              {reportError && (
+                <p className={styles.reportError} role="alert">
+                  {reportError}
+                </p>
+              )}
+              <div className={styles.reportDialogActions}>
+                <button
+                  className={styles.reportCancelButton}
+                  disabled={isReporting}
+                  onClick={() => {
+                    setIsReportDialogOpen(false);
+                    setReportError("");
+                  }}
+                  type="button"
+                >
+                  {text.reportCancel}
+                </button>
+                <button
+                  className={styles.reportSubmitButton}
+                  disabled={!hasCall || isReporting}
+                  type="submit"
+                >
+                  {isReporting && (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className={styles.actionSpinner}
+                      size={16}
+                    />
+                  )}
+                  {text.reportSubmit}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {exitDialogState !== "closed" && (
+        <div
+          className={styles.exitDialogBackdrop}
+          data-state={exitDialogState}
+          onAnimationEnd={handleExitDialogAnimationEnd}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeExitDialog();
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeExitDialog();
+          }}
+        >
+          <section
+            aria-labelledby="video-exit-title"
+            aria-describedby="video-exit-description"
+            aria-modal="true"
+            className={styles.exitDialog}
+            role="dialog"
+          >
+            <h2 id="video-exit-title">{text.exitTitle}</h2>
+            <p id="video-exit-description">{text.exitDescription}</p>
+            {exitError && (
+              <p className={styles.exitError} role="alert">
+                {exitError}
+              </p>
+            )}
+            <div className={styles.exitDialogActions}>
+              <button
+                autoFocus
+                className={styles.exitStayButton}
+                disabled={isExiting}
+                onClick={closeExitDialog}
+                type="button"
+              >
+                {text.exitStay}
+              </button>
+              <button
+                className={styles.exitConfirmButton}
+                disabled={isExiting}
+                onClick={() => void finishExit(true)}
+                type="button"
+              >
+                {isExiting && (
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className={styles.actionSpinner}
+                    size={16}
+                  />
+                )}
+                {text.exitConfirm}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

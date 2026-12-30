@@ -34,6 +34,10 @@ participant-only RLS policies, and adds it to the `supabase_realtime`
 publication. Reapply the updated schema to existing projects to enable
 persisted, synchronized reactions; keep public access disabled for private
 Realtime room channels.
+Video reports are stored in the shared reports queue and account-block the
+reported participant. Apply the updated `schema.sql`, `admin_dashboard.sql`,
+`chat_ttl.sql`, and `video_matchmaking.sql` scripts in the setup order below
+when deploying these changes.
 To schedule message cleanup, enable `pg_cron` and run the uncommented
 `cron.schedule` example at the end of `supabase/messages_cleanup.sql` once.
 

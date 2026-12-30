@@ -151,7 +151,8 @@ export type Database = {
       reports: TableDefinition<
         {
           id: string;
-          room_id: string;
+          room_id: string | null;
+          video_room_id: string | null;
           reporter_id: string;
           reported_user_id: string;
           reason: string;
@@ -160,7 +161,8 @@ export type Database = {
         },
         {
           id?: string;
-          room_id: string;
+          room_id?: string | null;
+          video_room_id?: string | null;
           reporter_id: string;
           reported_user_id: string;
           reason: string;
@@ -398,20 +400,30 @@ export type Database = {
       };
       start_video_matchmaking: {
         Args: {
-          p_excluded_sessions?: string[];
-          p_interests?: string[];
+          p_country_code: string | null;
+          p_excluded_sessions: string[];
+          p_interests: string[];
+          p_language_code: string | null;
+          p_preferred_countries: string[];
+          p_preferred_languages: string[];
           p_session_id: string;
         };
         Returns: {
+          fallback_used: boolean;
           status: string;
           room_id: string | null;
           peer_session_id: string | null;
           peer_user_id: string | null;
         }[];
       };
+      report_video_participant: {
+        Args: { p_session_id: string; p_reason: string };
+        Returns: string;
+      };
       get_video_match_state: {
         Args: { p_session_id: string };
         Returns: {
+          fallback_used: boolean;
           status: string;
           room_id: string | null;
           peer_session_id: string | null;
@@ -573,7 +585,9 @@ export type Database = {
           id: string;
           reporter_id: string;
           reported_user_id: string;
-          room_id: string;
+          room_id: string | null;
+          video_room_id: string | null;
+          report_type: string;
           room_expires_at: string | null;
           reason: string;
           status: string;

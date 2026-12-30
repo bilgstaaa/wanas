@@ -1029,7 +1029,9 @@ export default function DashboardClient() {
       !query ||
       [
         report.id,
-        report.room_id,
+        report.room_id ?? "",
+        report.video_room_id ?? "",
+        report.report_type,
         report.reported_user_id,
         report.reporter_id,
         report.reason,
@@ -2874,7 +2876,12 @@ export default function DashboardClient() {
   };
 
   const endReportedRoom = async (report: ReportEntry) => {
-    if (!canViewChats || !report.room_active) return;
+    if (
+      !canViewChats ||
+      report.report_type !== "chat" ||
+      !report.room_id ||
+      !report.room_active
+    ) return;
     setEndingRoom(true);
     setMessage("");
     try {
@@ -2937,6 +2944,7 @@ export default function DashboardClient() {
   };
 
   const reviewConversation = async (report: ReportEntry) => {
+    if (report.report_type !== "chat") return;
     setReviewRoom(report);
     setReviewMessages([]);
     setMessage("");
@@ -3458,13 +3466,14 @@ export default function DashboardClient() {
   const exportFilteredReports = () => {
     downloadCsv(
       `wanas-reports-${new Date().toISOString().slice(0, 10)}.csv`,
-      [translateDashboard("رقم البلاغ"), translateDashboard("الحالة"), translateDashboard("وقت الإنشاء"), translateDashboard("السبب"), translateDashboard("رقم الغرفة"), translateDashboard("المبلغ عنه"), "IP", translateDashboard("الغرفة نشطة")],
+      [translateDashboard("رقم البلاغ"), translateDashboard("الحالة"), translateDashboard("نوع البلاغ"), translateDashboard("وقت الإنشاء"), translateDashboard("السبب"), translateDashboard("رقم الغرفة"), translateDashboard("المبلغ عنه"), "IP", translateDashboard("الغرفة نشطة")],
       filteredReports.map((report) => [
         report.id,
         translateDashboard(REPORT_STATUS_LABELS[report.status] ?? report.status),
+        report.report_type,
         report.created_at,
         report.reason,
-        report.room_id,
+        report.room_id ?? report.video_room_id,
         report.reported_user_id,
         report.reported_ip_address,
         report.room_active ? translateDashboard("نعم") : translateDashboard("لا"),
@@ -5628,7 +5637,7 @@ export default function DashboardClient() {
           <section aria-labelledby="reports-heading">
             <div className={styles.sectionIntro}>
               <h2 id="reports-heading">{translateDashboard("الشكاوى والإبلاغات")}</h2>
-              <p>{translateDashboard("راجع تفاصيل البلاغات، وافحص المحادثة المرتبطة، وحدّث حالة المعالجة.")}</p>
+              <p>{translateDashboard("راجع تفاصيل البلاغات وسياقها المتاح، وحدّث حالة المعالجة.")}</p>
             </div>
 
             <div className={styles.listToolbar}>
@@ -5700,12 +5709,27 @@ export default function DashboardClient() {
                     </div>
 
                     <p className={styles.reportReason}>{report.reason}</p>
+                    {report.report_type === "video" && (
+                      <p className={styles.reportReason}>
+                        {translateDashboard("لا يتم حفظ تسجيل للفيديو؛ يظهر البلاغ وسببه للمراجعة فقط.")}
+                      </p>
+                    )}
 
                     <dl className={styles.reportDetails}>
                       <div>
+                        <dt>{translateDashboard("نوع البلاغ")}</dt>
+                        <dd>
+                          {report.report_type === "video"
+                            ? translateDashboard("فيديو")
+                            : translateDashboard("دردشة")}
+                        </dd>
+                      </div>
+                      <div>
                         <dt>{translateDashboard("الغرفة")}</dt>
                         <dd>
-                          <bdi dir="ltr">{report.room_id}</bdi>
+                          <bdi dir="ltr">
+                            {report.room_id ?? report.video_room_id}
+                          </bdi>
                         </dd>
                       </div>
                       <div>
@@ -5731,13 +5755,16 @@ export default function DashboardClient() {
                     </dl>
 
                     <div className={styles.actionRow}>
-                      <button
-                        className={styles.secondaryButton}
-                        type="button"
-                        onClick={() => void reviewConversation(report)}
-                      >
-                        <MessageSquareText size={16} />
-                        {translateDashboard("مراجعة المحادثة")}</button>
+                      {report.report_type === "chat" && (
+                        <button
+                          className={styles.secondaryButton}
+                          type="button"
+                          onClick={() => void reviewConversation(report)}
+                        >
+                          <MessageSquareText size={16} />
+                          {translateDashboard("مراجعة المحادثة")}
+                        </button>
+                      )}
                       <button
                         className={styles.secondaryButton}
                         type="button"
@@ -5763,7 +5790,9 @@ export default function DashboardClient() {
                       >
                         <TriangleAlert size={15} />
                         {translateDashboard("تحذير المستخدم")}</button>
-                      {canViewChats && report.room_active && (
+                      {canViewChats &&
+                        report.report_type === "chat" &&
+                        report.room_active && (
                         <button
                           className={styles.dangerButton}
                           type="button"
@@ -5792,7 +5821,10 @@ export default function DashboardClient() {
                         <button
                           className={styles.dangerButton}
                           type="button"
-                          disabled={!report.reported_ip_address}
+                          disabled={
+                            !report.reported_ip_address ||
+                            (!report.room_id && !report.video_room_id)
+                          }
                           title={
                             report.reported_ip_address
                               ? translateDashboard("حظر عنوان IP المسجّل للمستخدم")

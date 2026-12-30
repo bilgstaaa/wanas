@@ -75,15 +75,28 @@ alter table public.chat_message_reactions replica identity full;
 
 create table if not exists public.reports (
   id uuid primary key default gen_random_uuid(),
-  room_id uuid not null references public.chat_rooms (id) on delete cascade,
+  room_id uuid references public.chat_rooms (id) on delete cascade,
+  video_room_id uuid,
   reporter_id uuid not null references auth.users (id) on delete cascade,
   reported_user_id uuid not null references auth.users (id) on delete cascade,
   reason text not null,
   created_at timestamptz not null default now(),
+  constraint reports_source_check check (
+    (room_id is not null and video_room_id is null)
+    or (room_id is null and video_room_id is not null)
+  ),
   constraint reports_distinct_users check (reporter_id <> reported_user_id),
   constraint reports_reason_length check (
     char_length(btrim(reason)) between 1 and 2000
   )
+);
+
+alter table public.reports alter column room_id drop not null;
+alter table public.reports add column if not exists video_room_id uuid;
+alter table public.reports drop constraint if exists reports_source_check;
+alter table public.reports add constraint reports_source_check check (
+  (room_id is not null and video_room_id is null)
+  or (room_id is null and video_room_id is not null)
 );
 
 create index if not exists reports_created_at_idx

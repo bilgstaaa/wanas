@@ -9,8 +9,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +27,7 @@ import {
   Coffee,
   Copy,
   Download,
+  Flag,
   Globe,
   Heart,
   Languages,
@@ -43,6 +46,7 @@ import {
   Sparkles,
   Star,
   TriangleAlert,
+  Trash2,
   UsersRound,
   UserRound,
   Video,
@@ -190,63 +194,6 @@ function CountryFlag({
       )}
     </span>
   );
-}
-
-function LanguageMark({ code }: { code: string }) {
-  if (code === "ar") {
-    return (
-      <span
-        className={`${styles.languageMark} ${styles.languageMarkArabic}`}
-        aria-hidden="true"
-      >
-        ع
-      </span>
-    );
-  }
-
-  return (
-    <span className={styles.languageMark} aria-hidden="true">
-      {code === "en" && (
-        <svg viewBox="0 0 30 20">
-          <rect width="30" height="20" fill="#012169" />
-          <path
-            d="M0 0l30 20M30 0L0 20"
-            stroke="#fff"
-            strokeWidth="5"
-          />
-          <path
-            d="M0 0l30 20M30 0L0 20"
-            stroke="#c8102e"
-            strokeWidth="2"
-          />
-          <path d="M15 0v20M0 10h30" stroke="#fff" strokeWidth="7" />
-          <path d="M15 0v20M0 10h30" stroke="#c8102e" strokeWidth="3" />
-        </svg>
-      )}
-      {code === "fr" && (
-        <svg viewBox="0 0 30 20">
-          <rect width="10" height="20" fill="#002395" />
-          <rect x="10" width="10" height="20" fill="#fff" />
-          <rect x="20" width="10" height="20" fill="#ed2939" />
-        </svg>
-      )}
-      {code === "tr" && (
-        <svg viewBox="0 0 30 20">
-          <rect width="30" height="20" fill="#e30a17" />
-          <circle cx="12" cy="10" r="6" fill="#fff" />
-          <circle cx="14" cy="10" r="4.8" fill="#e30a17" />
-          <path
-            d="m20 6.4 1.05 2.45 2.65.2-2.02 1.72.64 2.58L20 11.95l-2.32 1.4.64-2.58-2.02-1.72 2.65-.2z"
-            fill="#fff"
-          />
-        </svg>
-      )}
-    </span>
-  );
-}
-
-function PreferenceMark({ value }: { value: string }) {
-  return <LanguageMark code={value} />;
 }
 
 function PreferenceDropdown({
@@ -426,7 +373,6 @@ function PreferenceDropdown({
         onKeyDown={handleKeyDown}
       >
         <span className={styles.selectValue}>
-          <PreferenceMark value={selectedItem?.value ?? ""} />
           <span className={styles.selectItemLabel}>{selectedItem?.label}</span>
         </span>
       </button>
@@ -461,7 +407,6 @@ function PreferenceDropdown({
                 onClick={() => selectItem(index)}
               >
                 <span className={styles.selectItemContent}>
-                <PreferenceMark value={item.value} />
                   <span className={styles.selectItemLabel}>{item.label}</span>
                 </span>
                 {item.value === value && (
@@ -1064,7 +1009,18 @@ function WanasExperience({
   const [activeHomeCard, setActiveHomeCard] = useState<"chat" | "video">(
     "chat",
   );
-  const [homeCardAutoplay, setHomeCardAutoplay] = useState(true);
+  const [isHomeCardHovered, setIsHomeCardHovered] = useState(false);
+  const [isHomeCardFocused, setIsHomeCardFocused] = useState(false);
+  const [isHomeCardDragging, setIsHomeCardDragging] = useState(false);
+  const [homeCardSwipeOffset, setHomeCardSwipeOffset] = useState(0);
+  const homeCardDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    dragging: boolean;
+  } | null>(null);
+  const homeCardAutoplay =
+    !isHomeCardHovered && !isHomeCardFocused && !isHomeCardDragging;
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(0);
   const [booting, setBooting] = useState(configured);
@@ -1230,6 +1186,79 @@ function WanasExperience({
     return () =>
       motionPreference.removeEventListener("change", updateMotionPreference);
   }, []);
+
+  const handleHomeCardFocusLeave = (
+    event: ReactFocusEvent<HTMLDivElement>,
+  ) => {
+    const nextTarget = event.relatedTarget;
+    if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+      setIsHomeCardFocused(false);
+    }
+  };
+
+  const handleHomeCardPointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    if (
+      !event.isPrimary ||
+      (event.pointerType === "mouse" && event.button !== 0) ||
+      (event.target instanceof Element &&
+        event.target.closest("button, a, input, select, textarea"))
+    ) {
+      return;
+    }
+
+    homeCardDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      dragging: false,
+    };
+  };
+
+  const handleHomeCardPointerMove = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const drag = homeCardDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const deltaX = event.clientX - drag.startX;
+    const deltaY = event.clientY - drag.startY;
+    if (!drag.dragging) {
+      if (Math.abs(deltaY) > 12 && Math.abs(deltaY) > Math.abs(deltaX)) {
+        homeCardDragRef.current = null;
+        return;
+      }
+      if (Math.abs(deltaX) < 8) return;
+
+      drag.dragging = true;
+      setIsHomeCardDragging(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+
+    event.preventDefault();
+    setHomeCardSwipeOffset(Math.max(-150, Math.min(150, deltaX)));
+  };
+
+  const finishHomeCardPointer = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    cancelled = false,
+  ) => {
+    const drag = homeCardDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    homeCardDragRef.current = null;
+    if (!drag.dragging) return;
+
+    const deltaX = event.clientX - drag.startX;
+    const swipeThreshold = Math.max(48, event.currentTarget.clientWidth * 0.14);
+    if (!cancelled && Math.abs(deltaX) >= swipeThreshold) {
+      setActiveHomeCard((current) =>
+        current === "chat" ? "video" : "chat",
+      );
+    }
+    setHomeCardSwipeOffset(0);
+    setIsHomeCardDragging(false);
+  };
 
   useEffect(() => {
     if (
@@ -4462,8 +4491,17 @@ function WanasExperience({
               ) : (
                 <div
                   className={styles.matchCarousel}
-                  onFocusCapture={() => setHomeCardAutoplay(false)}
-                  onPointerDownCapture={() => setHomeCardAutoplay(false)}
+                  data-dragging={isHomeCardDragging}
+                  onBlurCapture={handleHomeCardFocusLeave}
+                  onFocusCapture={() => setIsHomeCardFocused(true)}
+                  onMouseEnter={() => setIsHomeCardHovered(true)}
+                  onMouseLeave={() => setIsHomeCardHovered(false)}
+                  onPointerCancel={(event) =>
+                    finishHomeCardPointer(event, true)
+                  }
+                  onPointerDownCapture={handleHomeCardPointerDown}
+                  onPointerMove={handleHomeCardPointerMove}
+                  onPointerUp={finishHomeCardPointer}
                 >
                   <div
                     className={styles.carouselTabs}
@@ -4497,6 +4535,11 @@ function WanasExperience({
                   <div
                     key={activeHomeCard}
                     className={styles.carouselPanel}
+                    style={
+                      homeCardSwipeOffset !== 0
+                        ? { transform: `translateX(${homeCardSwipeOffset}px)` }
+                        : undefined
+                    }
                     id="match-card-panel"
                     role="tabpanel"
                     tabIndex={0}
@@ -4514,6 +4557,9 @@ function WanasExperience({
                             <span className={styles.cardEyebrow}>
                               {t("لقاءك يبدأ هنا")}
                             </span>
+                          </div>
+                          <div className={styles.cardHeadingTitleRow}>
+                            <h2>{t("على أي لغة نبدأ؟")}</h2>
                             <span
                               className={styles.matchOnlineBadge}
                               aria-label={t("{count} متصلون الآن").replace(
@@ -4529,7 +4575,6 @@ function WanasExperience({
                               <span>{t("متصلون الآن")}</span>
                             </span>
                           </div>
-                          <h2>{t("على أي لغة نبدأ؟")}</h2>
                           <p>
                             {t("اختر ما يريحك، واترك التعارف للبداية.")}
                           </p>
@@ -4637,22 +4682,31 @@ function WanasExperience({
                           />
                         </button>
 
-                        <p className={styles.privacyNote}>
-                          <span className={styles.privacyNoteItem}>
-                            <ShieldCheck size={15} aria-hidden="true" />
-                            <span>
-                              {t("ندخلك كضيف؛ لا نطلب بريدًا أو رقم هاتف.")}
-                            </span>
-                          </span>
-                          <span className={styles.privacyNoteItem}>
-                            <Clock size={14} aria-hidden="true" />
+                        <ul
+                          className={styles.carouselSafetyList}
+                          aria-label={t("الثقة والأمان")}
+                        >
+                          <li>
+                            <LockKeyhole size={14} aria-hidden="true" />
                             <span>
                               {t(
-                                "تُحذف المحادثات ورسائلها تلقائيًا خلال 24 ساعة حفاظًا على خصوصيتك.",
+                                "تشفير أثناء النقل فقط، والدخول كضيف دون بيانات شخصية إلزامية.",
                               )}
                             </span>
-                          </span>
-                        </p>
+                          </li>
+                          <li>
+                            <Trash2 size={14} aria-hidden="true" />
+                            <span>
+                              {t("تُحذف المحادثات تلقائيًا خلال 24 ساعة.")}
+                            </span>
+                          </li>
+                          <li>
+                            <Flag size={14} aria-hidden="true" />
+                            <span>
+                              {t("إبلاغ وحظر فوري عند أي مخالفة.")}
+                            </span>
+                          </li>
+                        </ul>
                       </>
                     ) : (
                       <div className={styles.videoPromo}>
@@ -4668,10 +4722,6 @@ function WanasExperience({
                             "تحدّث وجهًا لوجه مع أشخاص جدد، بأمان واحترام.",
                           )}
                         </p>
-                        <span className={styles.videoAgeBadge}>
-                          <ShieldCheck size={15} aria-hidden="true" />
-                          {t("للبالغين 18 عامًا فأكثر")}
-                        </span>
                         <button
                           type="button"
                           className={styles.startButton}
@@ -4684,21 +4734,55 @@ function WanasExperience({
                             className={`${styles.startArrow} ${styles.directionalArrow}`}
                           />
                         </button>
+                        <ul
+                          className={styles.carouselSafetyList}
+                          aria-label={t("الثقة والأمان")}
+                        >
+                          <li>
+                            <LockKeyhole size={14} aria-hidden="true" />
+                            <span>
+                              {t(
+                                "تشفير أثناء النقل فقط؛ لا يتضمن وَنَس تسجيلًا صوتيًا أو مرئيًا.",
+                              )}
+                            </span>
+                          </li>
+                          <li>
+                            <ShieldCheck size={14} aria-hidden="true" />
+                            <span>{t("للبالغين 18 عامًا فأكثر")}</span>
+                          </li>
+                          <li>
+                            <Flag size={14} aria-hidden="true" />
+                            <span>
+                              {t("إبلاغ وحظر فوري عند أي مخالفة.")}
+                            </span>
+                          </li>
+                        </ul>
                       </div>
                     )}
                   </div>
 
                   <div
                     className={styles.carouselIndicators}
-                    aria-hidden="true"
+                    role="group"
+                    aria-label={t("اختر طريقة اللقاء")}
                   >
-                    <span
+                    <button
+                      type="button"
                       className={styles.carouselIndicator}
+                      aria-label={t("الدردشة النصية")}
+                      aria-controls="match-card-panel"
+                      aria-pressed={activeHomeCard === "chat"}
                       data-active={activeHomeCard === "chat"}
+                      onClick={() => setActiveHomeCard("chat")}
                     />
-                    <span
+                    <button
+                      type="button"
                       className={styles.carouselIndicator}
+                      aria-label={t("مكالمة فيديو")}
+                      aria-controls="match-card-panel"
+                      aria-pressed={activeHomeCard === "video"}
                       data-active={activeHomeCard === "video"}
+                      onClick={() => setActiveHomeCard("video")}
                     />
                   </div>
                 </div>

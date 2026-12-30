@@ -1099,6 +1099,8 @@ function WanasExperience({
   const autoStartHandledRef = useRef(false);
   const linkedVisitorProfileRef = useRef<string | null>(null);
   const usernameStatusCheckingRef = useRef(false);
+  const usernameStatusNextCheckRef = useRef(0);
+  const usernameStatusRetryDelayRef = useRef(30_000);
   const onboardingProfileRef = useRef(onboardingProfile);
 
   useEffect(() => {
@@ -1110,7 +1112,8 @@ function WanasExperience({
     if (
       !configured ||
       !currentProfile?.username ||
-      usernameStatusCheckingRef.current
+      usernameStatusCheckingRef.current ||
+      Date.now() < usernameStatusNextCheckRef.current
     ) {
       return;
     }
@@ -1126,7 +1129,6 @@ function WanasExperience({
           headers: { Accept: "application/json" },
         },
       );
-      if (response.status === 404) return;
       if (!response.ok) {
         throw new Error(
           `Visitor username status request failed (${response.status}).`,
@@ -1140,6 +1142,8 @@ function WanasExperience({
       ) {
         throw new Error("Visitor username status response was invalid.");
       }
+      usernameStatusRetryDelayRef.current = 30_000;
+      usernameStatusNextCheckRef.current = Date.now() + 30_000;
       if (!payload.usernameCleared) return;
 
       const clearedProfile: OnboardingProfile = {
@@ -1155,6 +1159,12 @@ function WanasExperience({
       setProfileOpen(true);
     } catch (error: unknown) {
       console.error("Could not verify visitor username status", error);
+      usernameStatusNextCheckRef.current =
+        Date.now() + usernameStatusRetryDelayRef.current;
+      usernameStatusRetryDelayRef.current = Math.min(
+        usernameStatusRetryDelayRef.current * 2,
+        5 * 60_000,
+      );
     } finally {
       usernameStatusCheckingRef.current = false;
     }

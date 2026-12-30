@@ -176,7 +176,12 @@ export async function GET(request: Request) {
       console.error("Could not check visitor username status", error.code);
       return errorResponse("تعذّر التحقق من حالة اسم المستخدم.", 500);
     }
-    if (!data) return errorResponse("ملف الزائر غير موجود.", 404);
+    if (!data) {
+      return Response.json(
+        { usernameCleared: false },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
 
     return Response.json(
       { usernameCleared: data.username === null },

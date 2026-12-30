@@ -56,6 +56,8 @@ language-and-country-first matching, a same-language fallback for users where
 one selected `ANY` (after both have waited), a 60-second cooldown before the
 same pair can meet again, and automatic expiry of queue heartbeats after
 90 seconds (expired entries are removed during matchmaking or tree refreshes).
+It also installs an atomic `cancel_matchmaking()` RPC so a cancellation racing
+with a successful match opens the room instead of ending it.
 The fallback is enabled by default with a 15-second delay; admins with settings
 permission can change both controls in `/dashboard`.
 If you reapply `supabase/admin_dashboard.sql`, reapply `supabase/wanas_tree.sql`

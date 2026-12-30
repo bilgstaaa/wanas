@@ -397,6 +397,43 @@ revoke all on function public.match_stranger(text, text)
   from public, anon, authenticated;
 grant execute on function public.match_stranger(text, text) to authenticated;
 
+create or replace function public.cancel_matchmaking()
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_room_id uuid;
+begin
+  if v_user_id is null then
+    raise exception using
+      errcode = '28000',
+      message = 'Authentication is required to cancel matchmaking.';
+  end if;
+
+  perform pg_advisory_xact_lock(918273645, 1);
+
+  select room.id
+    into v_room_id
+  from public.chat_rooms as room
+  where room.status = 'active'
+    and (room.user_one_id = v_user_id or room.user_two_id = v_user_id)
+  order by room.created_at desc
+  limit 1;
+
+  delete from public.waiting_queue as queue
+  where queue.user_id = v_user_id;
+
+  return v_room_id;
+end;
+$$;
+
+revoke all on function public.cancel_matchmaking()
+  from public, anon, authenticated;
+grant execute on function public.cancel_matchmaking() to authenticated;
+
 create or replace function public.admin_get_wanas_tree()
 returns jsonb
 language plpgsql

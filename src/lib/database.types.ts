@@ -376,6 +376,10 @@ export type Database = {
         };
         Returns: { room_id: string | null; matched: boolean }[];
       };
+      cancel_matchmaking: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
+      };
       end_chat_room: {
         Args: { p_room_id: string };
         Returns: boolean;

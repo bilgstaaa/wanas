@@ -71,7 +71,6 @@ import {
   LANGUAGES,
   getBrowserMatchCountry,
   getCountryByCode,
-  getCountryLabel,
   isMatchCountry,
   readMatchCountry,
   saveMatchCountry,
@@ -91,6 +90,22 @@ import onboardingStyles from "./onboarding.module.css";
 import styles from "./wanas-app.module.css";
 
 type UserWarning = Database["public"]["Tables"]["user_warnings"]["Row"];
+const MATCH_REQUEST_TIMEOUT_MS = 12_000;
+const MATCH_SEARCH_TIMEOUT_MS = 60_000;
+
+function withTimeout<T>(
+  operation: PromiseLike<T>,
+  timeoutMs: number,
+  message: string,
+): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout>;
+  return new Promise<T>((resolve, reject) => {
+    timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
+    Promise.resolve(operation).then(resolve, reject).finally(() => {
+      clearTimeout(timeout);
+    });
+  });
+}
 
 async function checkIpBeforeMatch(
   accessToken: string,
@@ -101,6 +116,7 @@ async function checkIpBeforeMatch(
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
+    signal: AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS),
   });
   const result = (await response.json()) as {
     banned?: boolean;
@@ -612,7 +628,7 @@ type PeerProfile = {
 };
 type PeerChatPassport =
   Database["public"]["Functions"]["get_peer_chat_passport"]["Returns"];
-type AppView = "lobby" | "searching" | "matched" | "chat" | "ended";
+type AppView = "lobby" | "searching" | "chat" | "ended";
 type RealtimeStatus = "connecting" | "connected" | "disconnected";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -959,6 +975,7 @@ function WanasExperience({
   const [booting, setBooting] = useState(configured);
   const [starting, setStarting] = useState(false);
   const [cancellingSearch, setCancellingSearch] = useState(false);
+  const [retrySearchAvailable, setRetrySearchAvailable] = useState(false);
   const [searchStartedAt, setSearchStartedAt] = useState<number | null>(null);
   const [searchClock, setSearchClock] = useState(0);
   const [waitingPromptIndex, setWaitingPromptIndex] = useState<number | null>(
@@ -1058,7 +1075,11 @@ function WanasExperience({
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const onlineChannelRef = useRef<RealtimeChannel | null>(null);
-  const matchPreviewTimeoutRef = useRef<number | null>(null);
+  const onlineChannelReadyRef = useRef(false);
+  const presencePayloadRef = useRef<{
+    user_id: string;
+    country: string | null;
+  }>({ user_id: "", country: null });
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const partnerTypingTimeoutRef =
@@ -1368,13 +1389,13 @@ function WanasExperience({
       roomId: string,
       currentUserId: string,
       canCommit: () => boolean = () => true,
-      showMatchPreview = false,
     ) => {
       const { data, error } = await getSupabaseClient()
         .from("chat_rooms")
         .select("*")
         .eq("id", roomId)
-        .single();
+        .abortSignal(AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS))
+        .single()
 
       if (error) throw error;
       if (!canCommit()) return;
@@ -1425,34 +1446,9 @@ function WanasExperience({
       setEndedMessageCount(null);
       setEndedSummaryLoading(data.status === "ended");
 
-      const reducedMotion =
-        typeof window !== "undefined" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (showMatchPreview && data.status === "active" && !reducedMotion) {
-        setView("matched");
-        await new Promise<void>((resolve) => {
-          matchPreviewTimeoutRef.current = window.setTimeout(() => {
-            matchPreviewTimeoutRef.current = null;
-            resolve();
-          }, 1650);
-        });
-        setView("chat");
-        return;
-      }
-
       setView(data.status === "active" ? "chat" : "ended");
     },
     [setPeerPassportError, setPeerPassportLoading, t],
-  );
-
-  useEffect(
-    () => () => {
-      if (matchPreviewTimeoutRef.current !== null) {
-        window.clearTimeout(matchPreviewTimeoutRef.current);
-        matchPreviewTimeoutRef.current = null;
-      }
-    },
-    [],
   );
 
   useEffect(() => {
@@ -1466,7 +1462,11 @@ function WanasExperience({
         const {
           data: { session },
           error: sessionError,
-        } = await client.auth.getSession();
+        } = await withTimeout(
+          client.auth.getSession(),
+          MATCH_REQUEST_TIMEOUT_MS,
+          t("انتهت مهلة الاتصال. تحقّق من اتصالك وأعد المحاولة."),
+        );
 
         if (sessionError) throw sessionError;
         if (!session || cancelled) return;
@@ -1681,13 +1681,13 @@ function WanasExperience({
 
     const updateOnlineCount = () => {
       const state = onlineChannel.presenceState<{ user_id: string }>();
-      const uniqueUserIds = new Set(
+      const activePresenceRefs = new Set(
         Object.values(state)
           .flat()
-          .map((presence) => presence.user_id)
-          .filter((id): id is string => typeof id === "string"),
+          .map((presence) => presence.presence_ref)
+          .filter((presenceRef) => typeof presenceRef === "string"),
       );
-      setOnlineCount(uniqueUserIds.size);
+      setOnlineCount(activePresenceRefs.size);
     };
 
     onlineChannel
@@ -1696,8 +1696,9 @@ function WanasExperience({
       .on("presence", { event: "leave" }, updateOnlineCount)
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
+        onlineChannelReadyRef.current = true;
         void onlineChannel
-          .track({ user_id: currentUserId, country: country || null })
+          .track(presencePayloadRef.current)
           .catch((trackError: unknown) => {
             console.error("Could not publish global online presence", trackError);
           });
@@ -1707,11 +1708,26 @@ function WanasExperience({
       if (onlineChannelRef.current === onlineChannel) {
         onlineChannelRef.current = null;
       }
+      onlineChannelReadyRef.current = false;
       setOnlineCount(0);
       setOnlineMenuOpen(false);
       void client.removeChannel(onlineChannel);
     };
-  }, [configured, country, currentUserId]);
+  }, [configured, currentUserId]);
+
+  useEffect(() => {
+    const payload = {
+      user_id: currentUserId ?? "",
+      country: country || null,
+    };
+    presencePayloadRef.current = payload;
+
+    const onlineChannel = onlineChannelRef.current;
+    if (!onlineChannelReadyRef.current || !onlineChannel) return;
+    void onlineChannel.track(payload).catch((trackError: unknown) => {
+      console.error("Could not update global online presence", trackError);
+    });
+  }, [country, currentUserId]);
 
   useEffect(() => {
     if (view !== "searching" || currentUserId === null) return;
@@ -1719,55 +1735,56 @@ function WanasExperience({
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const searchTimeout = setTimeout(() => {
+      void expireSearch();
+    }, Math.max(0, MATCH_SEARCH_TIMEOUT_MS - (Date.now() - (searchStartedAt ?? Date.now()))));
 
-    async function checkForMatch() {
+    async function expireSearch() {
+      if (cancelled) return;
+      cancelled = true;
+      setView("lobby");
+
       try {
-        const { data, error } = await getSupabaseClient().rpc(
-          "match_stranger",
-          {
-            p_language: language,
-            p_country: country || null,
-          },
-        );
-
+        const { data: roomId, error } = await getSupabaseClient()
+          .rpc("cancel_matchmaking")
+          .abortSignal(AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS));
         if (error) throw error;
 
-        if (cancelled) {
-          const result = data[0];
-          const client = getSupabaseClient();
-          const { error: queueError } = await client
-            .from("waiting_queue")
-            .delete()
-            .eq("user_id", matchingUserId);
-
-          if (queueError) {
-            console.error(
-              "Could not clear the cancelled queue entry",
-              queueError,
-            );
-          }
-          if (result?.room_id) {
-            const { error: endError } = await client.rpc("end_chat_room", {
-              p_room_id: result.room_id,
-            });
-            if (endError) {
-              console.error(
-                "Could not close a match after cancellation",
-                endError,
-              );
-            }
-          }
+        if (roomId) {
+          await openRoom(roomId, matchingUserId);
           return;
         }
 
+        setRetrySearchAvailable(true);
+        setErrorMessage(t("انتهت مهلة المطابقة. يمكنك إعادة المحاولة الآن."));
+      } catch (error) {
+        console.error("Could not time out matchmaking cleanly", error);
+        setRetrySearchAvailable(true);
+        setErrorMessage(
+          t("تعذّر إكمال المطابقة خلال المهلة. {detail}").replace(
+            "{detail}",
+            t(getErrorMessage(error, t)),
+          ),
+        );
+      }
+    }
+
+    async function checkForMatch() {
+      try {
+        const { data, error } = await getSupabaseClient()
+          .rpc("match_stranger", {
+            p_language: language,
+            p_country: country || null,
+          })
+          .abortSignal(AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS));
+
+        if (error) throw error;
+
+        if (cancelled) return;
+
         const match = data[0];
         if (match?.room_id) {
-          await openRoom(
-            match.room_id,
-            matchingUserId,
-            () => !cancelled,
-            true,
-          );
+          await openRoom(match.room_id, matchingUserId, () => !cancelled);
           return;
         }
 
@@ -1779,6 +1796,7 @@ function WanasExperience({
       } catch (error) {
         if (cancelled) return;
         console.error("Stranger matching failed", error);
+        setRetrySearchAvailable(true);
         const detail = getErrorMessage(error, t);
         setErrorMessage(
           detail.includes("READ_ONLY_MODE")
@@ -1812,8 +1830,9 @@ function WanasExperience({
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      clearTimeout(searchTimeout);
     };
-  }, [country, currentUserId, language, openRoom, t, view]);
+  }, [country, currentUserId, language, openRoom, searchStartedAt, t, view]);
 
   useEffect(() => {
     if (
@@ -2289,6 +2308,7 @@ function WanasExperience({
     setStarting(true);
     setErrorMessage(null);
     setNotice(null);
+    setRetrySearchAvailable(false);
     let creatingGuestSession = false;
 
     try {
@@ -2296,7 +2316,11 @@ function WanasExperience({
       const {
         data: { session },
         error: sessionError,
-      } = await client.auth.getSession();
+      } = await withTimeout(
+        client.auth.getSession(),
+        MATCH_REQUEST_TIMEOUT_MS,
+        t("انتهت مهلة الاتصال. تحقّق من اتصالك وأعد المحاولة."),
+      );
       if (sessionError) throw sessionError;
 
       let currentUserId = session?.user.id;
@@ -2306,7 +2330,11 @@ function WanasExperience({
           throw new Error(t("بدء جلسات الضيوف متوقف حاليًا."));
         }
         creatingGuestSession = true;
-        const { data, error } = await client.auth.signInAnonymously();
+        const { data, error } = await withTimeout(
+          client.auth.signInAnonymously(),
+          MATCH_REQUEST_TIMEOUT_MS,
+          t("انتهت مهلة الاتصال. تحقّق من اتصالك وأعد المحاولة."),
+        );
         if (error) throw error;
         currentUserId = data.user?.id;
         accessToken = data.session?.access_token;
@@ -2317,11 +2345,19 @@ function WanasExperience({
         throw new Error(t("تعذّر إنشاء جلسة ضيف."));
       }
 
-      await checkIpBeforeMatch(accessToken, locale, t);
+      await withTimeout(
+        checkIpBeforeMatch(accessToken, locale, t),
+        MATCH_REQUEST_TIMEOUT_MS,
+        t("انتهت مهلة الاتصال. تحقّق من اتصالك وأعد المحاولة."),
+      );
       if (onboardingProfile) {
-        await linkVisitorProfile(
-          currentUserId,
-          onboardingProfile.visitorId ?? getOrCreateVisitorId(),
+        await withTimeout(
+          linkVisitorProfile(
+            currentUserId,
+            onboardingProfile.visitorId ?? getOrCreateVisitorId(),
+          ),
+          MATCH_REQUEST_TIMEOUT_MS,
+          t("انتهت مهلة الاتصال. تحقّق من اتصالك وأعد المحاولة."),
         );
       }
 
@@ -2329,7 +2365,8 @@ function WanasExperience({
         const { error: queueError } = await client
           .from("waiting_queue")
           .delete()
-          .eq("user_id", currentUserId);
+          .eq("user_id", currentUserId)
+          .abortSignal(AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS));
         if (queueError) throw queueError;
 
         const { data: activeRoom, error: roomError } = await client
@@ -2338,13 +2375,14 @@ function WanasExperience({
           .eq("status", "active")
           .or(`user_one_id.eq.${currentUserId},user_two_id.eq.${currentUserId}`)
           .limit(1)
+          .abortSignal(AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS))
           .maybeSingle();
         if (roomError) throw roomError;
 
         if (activeRoom) {
-          const { error: endError } = await client.rpc("end_chat_room", {
-            p_room_id: activeRoom.id,
-          });
+          const { error: endError } = await client
+            .rpc("end_chat_room", { p_room_id: activeRoom.id })
+            .abortSignal(AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS));
           if (endError) throw endError;
         }
       }
@@ -2373,6 +2411,7 @@ function WanasExperience({
       setView("searching");
     } catch (error) {
       console.error("Could not start matchmaking", error);
+      setRetrySearchAvailable(true);
       const detail = getErrorMessage(error, t);
       if (detail.includes("بدء جلسات الضيوف متوقف حاليًا")) {
         setErrorMessage(detail);
@@ -2441,29 +2480,14 @@ function WanasExperience({
       if (pendingRequest) await pendingRequest;
 
       if (currentUserId && configured) {
-        const client = getSupabaseClient();
-        const { error: queueError } = await client
-          .from("waiting_queue")
-          .delete()
-          .eq("user_id", currentUserId);
-        if (queueError) throw queueError;
+        const { data: roomId, error } = await getSupabaseClient()
+          .rpc("cancel_matchmaking")
+          .abortSignal(AbortSignal.timeout(MATCH_REQUEST_TIMEOUT_MS));
+        if (error) throw error;
 
-        const { data: activeRoom, error: roomError } = await client
-          .from("chat_rooms")
-          .select("id")
-          .eq("status", "active")
-          .or(
-            `user_one_id.eq.${currentUserId},user_two_id.eq.${currentUserId}`,
-          )
-          .limit(1)
-          .maybeSingle();
-        if (roomError) throw roomError;
-
-        if (activeRoom) {
-          const { error: endError } = await client.rpc("end_chat_room", {
-            p_room_id: activeRoom.id,
-          });
-          if (endError) throw endError;
+        if (roomId) {
+          await openRoom(roomId, currentUserId);
+          return;
         }
       }
 
@@ -2474,7 +2498,7 @@ function WanasExperience({
     } finally {
       setCancellingSearch(false);
     }
-  }, [cancellingSearch, configured, currentUserId, t]);
+  }, [cancellingSearch, configured, currentUserId, openRoom, t]);
 
   const moveToNext = async () => {
     if (!room || roomAction || endingChat) return;
@@ -3409,6 +3433,16 @@ function WanasExperience({
           <div className={styles.errorBanner} role="alert">
             <ShieldAlert size={18} />
             <p>{errorMessage}</p>
+            {retrySearchAvailable && view === "lobby" && !starting && (
+              <button
+                type="button"
+                className={styles.retrySearchButton}
+                onClick={() => void startSearch()}
+                disabled={cancellingSearch || maintenanceMode || readOnlyMode}
+              >
+                {t("إعادة المحاولة")}
+              </button>
+            )}
             <button
               type="button"
               className={styles.dismissButton}
@@ -3813,34 +3847,13 @@ function WanasExperience({
                 <DotMatrixGlobe
                   variant="hero"
                   paused={passportOpen || profileOpen || reportOpen}
-                  matchPhase={
-                    view === "searching"
-                      ? "searching"
-                      : view === "matched"
-                        ? "matched"
-                        : "idle"
-                  }
+                  matchPhase={view === "searching" ? "searching" : "idle"}
                   matchedCountry={partnerCountry}
                 />
-                {(view === "searching" || view === "matched") && (
-                  <div
-                    className={`${styles.matchMapStatus} ${
-                      view === "matched" ? styles.matchMapStatusFound : ""
-                    }`}
-                    role="status"
-                    aria-live="polite"
-                  >
+                {view === "searching" && (
+                  <div className={styles.matchMapStatus} role="status" aria-live="polite">
                     <span className={styles.matchMapStatusDot} />
-                    {view === "matched" && partnerCountry && (
-                      <CountryFlag code={partnerCountry} decorative />
-                    )}
-                    <span>
-                      {view === "searching"
-                        ? t("جارٍ البحث عن شريك...")
-                        : partnerCountry
-                          ? t("تم الاتصال بشريك يفضّل {country}").replace("{country}", t(getCountryLabel(partnerCountry) ?? "هذه الدولة"))
-                          : t("عثرنا على شريك.. جارٍ فتح المحادثة")}
-                    </span>
+                    <span>{t("جارٍ البحث عن شريك...")}</span>
                   </div>
                 )}
               </div>
@@ -3872,29 +3885,8 @@ function WanasExperience({
             </div>
 
             <aside className={styles.matchCard} id="match-card">
-              <div className={styles.cardOrnament} aria-hidden="true">
-                <span />
-                <span />
-              </div>
 
-              {view === "matched" ? (
-                <div className={styles.searchPanel} role="status" aria-live="polite">
-                  <span className={styles.cardEyebrow}>{t("تم العثور على شريك")}</span>
-                  <h2>
-                    {partnerCountry
-                      ? t("شريك يفضّل {country}").replace("{country}", t(getCountryLabel(partnerCountry) ?? "دولتك المفضلة"))
-                      : t("عثرنا على شريك")}
-                  </h2>
-                  <p>{t("نجهّز مساحة هادئة لتبدأ المحادثة.")}</p>
-                  <div className={styles.matchConnectionStatus}>
-                    <span className={styles.matchStatusDot} />
-                    {t("جارٍ فتح المحادثة")}
-                  </div>
-                  <div className={styles.searchProgress}>
-                    <span />
-                  </div>
-                </div>
-              ) : view === "searching" ? (
+              {view === "searching" ? (
                 <div className={styles.searchPanel}>
                   <div className={styles.searchSafety}>
                     <ShieldCheck size={17} />

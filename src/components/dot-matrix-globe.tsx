@@ -328,11 +328,9 @@ const DotMatrixGlobe = memo(function DotMatrixGlobe({
   const scale =
     matchPhase === "matched" && targetMark
       ? (COUNTRY_ZOOMS[targetMark.code] ?? 2.2)
-      : matchPhase === "matched"
-        ? 1.35
-        : 1;
+      : 1;
   const cameraTransform =
-    matchPhase === "matched"
+    matchPhase === "matched" && targetMark
       ? `translate(${500 - target.x * scale}px, ${309 - target.y * scale}px) scale(${scale})`
       : "translate(0px, 0px) scale(1)";
 
@@ -464,7 +462,7 @@ const DotMatrixGlobe = memo(function DotMatrixGlobe({
               })}
             </g>
 
-            {matchPhase === "matched" && (
+            {matchPhase === "matched" && targetMark && (
               <g
                 className={styles.matchedMarker}
                 transform={`translate(${target.x} ${target.y})`}

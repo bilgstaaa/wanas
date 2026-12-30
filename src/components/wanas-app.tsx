@@ -1127,6 +1127,11 @@ function WanasExperience({
   const [chatToolsOpen, setChatToolsOpen] = useState(false);
   const [realtimeStatus, setRealtimeStatus] =
     useState<RealtimeStatus>("connecting");
+  const [roomMapReveal, setRoomMapReveal] = useState<{
+    roomId: string;
+  } | null>(null);
+  const [roomMapMatchPhase, setRoomMapMatchPhase] =
+    useState<"idle" | "matched">("idle");
   const [endedMessageCount, setEndedMessageCount] = useState<number | null>(
     null,
   );
@@ -1203,6 +1208,22 @@ function WanasExperience({
   useEffect(() => {
     onboardingProfileRef.current = onboardingProfile;
   }, [onboardingProfile]);
+
+  useEffect(() => {
+    if (!roomMapReveal) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      setRoomMapMatchPhase("matched");
+    });
+    const timeout = window.setTimeout(() => {
+      setRoomMapReveal(null);
+    }, 1800);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+    };
+  }, [roomMapReveal]);
 
   const checkVisitorUsernameStatus = useCallback(async () => {
     const currentProfile = onboardingProfileRef.current;
@@ -1551,6 +1572,14 @@ function WanasExperience({
       setPeerProfileOpen(false);
       setPartnerTyping(false);
       setRealtimeStatus("connecting");
+      setRoomMapMatchPhase("idle");
+      setRoomMapReveal(
+        data.status === "active"
+          ? {
+              roomId: data.id,
+            }
+          : null,
+      );
       setEndedMessageCount(null);
       setEndedSummaryLoading(data.status === "ended");
 
@@ -2094,7 +2123,9 @@ function WanasExperience({
         const isPartnerOnline = partnerPresence !== undefined;
         setPartnerOnline(isPartnerOnline);
         setPartnerCountry(
-          partnerPresence && typeof partnerPresence.country === "string"
+          partnerPresence &&
+            typeof partnerPresence.country === "string" &&
+            getCountryByCode(partnerPresence.country)
             ? partnerPresence.country
             : null,
         );
@@ -3150,6 +3181,11 @@ function WanasExperience({
     ? peerChatPassport.is_starred
     : partnerStarred;
   const peerCountryCode = peerChatPassport?.country_code ?? partnerCountry;
+  const mapCountryCode =
+    peerCountryCode && getCountryByCode(peerCountryCode)
+      ? peerCountryCode
+      : null;
+  const showRoomMapReveal = roomMapReveal?.roomId === room?.id;
   const peerDisplayLabel =
     peerDisplayName ?? (peerUsername ? `@${peerUsername}` : null);
   const endedDuration = formatApproximateDuration(room, locale, t);
@@ -3706,32 +3742,62 @@ function WanasExperience({
         <main className={styles.chatMain}>
           <section className={styles.chatCard} aria-label={t("غرفة الدردشة")}>
             <div className={styles.conversation} aria-live="polite">
-              {view === "chat" && realtimeStatus === "connecting" && (
-                <div className={styles.chatWaitingBanner} role="status">
-                  <DotMatrixGlobe
-                    variant="search"
-                    className={styles.waitingGlobe}
-                    paused={passportOpen || profileOpen || reportOpen}
-                  />
-                  <div className={styles.chatWaitingCopy}>
-                    <strong>{t("جارٍ الاتصال...")}</strong>
-                    <p>{t("تشعر بعدم الارتياح؟ يمكنك إنهاء الدردشة في أي وقت.")}</p>
+              {view === "chat" &&
+                (realtimeStatus === "connecting" || showRoomMapReveal) && (
+                  <div className={styles.chatWaitingBanner} role="status">
+                    <DotMatrixGlobe
+                      variant="search"
+                      className={styles.waitingGlobe}
+                      paused={passportOpen || profileOpen || reportOpen}
+                      matchPhase={
+                        showRoomMapReveal
+                          ? roomMapMatchPhase
+                          : mapCountryCode
+                            ? "matched"
+                            : "idle"
+                      }
+                      matchedCountry={mapCountryCode}
+                    />
+                    <div className={styles.chatWaitingCopy}>
+                      <strong>
+                        {t(
+                          realtimeStatus === "connecting"
+                            ? "جارٍ الاتصال..."
+                            : "تم العثور على شريك",
+                        )}
+                      </strong>
+                      <p>
+                        {realtimeStatus === "connecting"
+                          ? t("تشعر بعدم الارتياح؟ يمكنك إنهاء الدردشة في أي وقت.")
+                          : mapCountryCode
+                            ? t("تم الاتصال بشريك يفضّل {country}").replace(
+                                "{country}",
+                                getCountryDisplayName(mapCountryCode, locale, t),
+                              )
+                            : t("نجهّز مساحة هادئة لتبدأ المحادثة.")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.waitingCancelButton}
+                      onClick={() => void leaveCurrentRoom()}
+                      disabled={endingChat}
+                    >
+                      {endingChat ? (
+                        <LoaderCircle size={15} className={styles.spin} />
+                      ) : (
+                        <X size={15} />
+                      )}
+                      <span>
+                        {t(
+                          realtimeStatus === "connecting"
+                            ? "إلغاء"
+                            : "إنهاء الدردشة",
+                        )}
+                      </span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className={styles.waitingCancelButton}
-                    onClick={() => void leaveCurrentRoom()}
-                    disabled={endingChat}
-                  >
-                    {endingChat ? (
-                      <LoaderCircle size={15} className={styles.spin} />
-                    ) : (
-                      <X size={15} />
-                    )}
-                    <span>{t("إلغاء")}</span>
-                  </button>
-                </div>
-              )}
+                )}
 
               {messages.length === 0 && view === "chat" ? (
                 <div className={styles.emptyConversation}>

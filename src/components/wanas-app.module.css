@@ -853,6 +853,168 @@
     0 3px 8px rgb(37 45 41 / 3%);
 }
 
+.matchCarousel {
+  display: flex;
+  min-height: 422px;
+  flex-direction: column;
+}
+
+.carouselTabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 15px;
+}
+
+.carouselTab {
+  display: flex;
+  min-width: 0;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.carouselTab[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--wanas-sand) 75%, var(--wanas-green));
+  background: color-mix(in srgb, var(--wanas-sand) 22%, var(--bg-card));
+  color: var(--text-emphasis);
+}
+
+.carouselTab:focus-visible {
+  outline: 2px solid var(--warning);
+  outline-offset: 3px;
+}
+
+.carouselPanel {
+  flex: 1;
+  animation: matchCarouselEnter 320ms ease both;
+}
+
+.videoPromo {
+  display: flex;
+  min-height: 320px;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+
+.videoPromoIcon {
+  display: grid;
+  width: 62px;
+  height: 62px;
+  margin-bottom: 13px;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 55%);
+  border-radius: 19px;
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+  box-shadow: 0 10px 24px rgb(23 61 53 / 17%);
+}
+
+.videoPromo h2 {
+  margin: 10px 0 7px;
+  color: var(--wanas-green);
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.videoPromo p {
+  max-width: 360px;
+  margin: 0;
+  color: #7a817c;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.videoAgeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 17px;
+  padding: 8px 11px;
+  border: 1px solid rgb(226 197 141 / 46%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wanas-sand) 18%, var(--bg-card));
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.videoAgeBadge svg {
+  color: var(--warning);
+}
+
+.videoPromo .startButton {
+  margin-top: 22px;
+}
+
+.carouselIndicators {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.carouselIndicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--wanas-green);
+  opacity: 0.35;
+  transition:
+    width 180ms ease,
+    opacity 180ms ease;
+}
+
+.carouselIndicator[data-active="true"] {
+  width: 20px;
+  opacity: 1;
+}
+
+@keyframes matchCarouselEnter {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+:global(html[dir="rtl"]) .carouselPanel {
+  animation-name: matchCarouselEnterRtl;
+}
+
+@keyframes matchCarouselEnterRtl {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .cardHeading,
 .searchPanel {
   position: relative;
@@ -1429,6 +1591,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .carouselPanel {
+    animation: none;
+  }
+
+  .carouselTab,
+  .carouselIndicator {
+    transition: none;
+  }
+
   .matchMapStatusDot {
     animation: none;
   }
@@ -3906,6 +4077,10 @@
     min-height: auto;
   }
 
+  .matchCarousel {
+    min-height: 0;
+  }
+
   .searchPanel {
     min-height: 380px;
   }
@@ -4890,6 +5065,20 @@
     border-radius: 20px;
   }
 
+  .carouselTab {
+    gap: 5px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .videoPromo {
+    padding: 10px 0;
+  }
+
+  .videoPromo h2 {
+    font-size: 20px;
+  }
+
   .cardHeading .cardEyebrow {
     font-size: 9px;
   }
@@ -5488,6 +5677,14 @@
 }
 
 :global(html[data-theme="dark"]) .appShell :is(.lobbyMain, .chatMain) p {
+  color: var(--text-secondary);
+}
+
+:global(html[data-theme="dark"]) .appShell .videoPromo h2 {
+  color: var(--text-emphasis);
+}
+
+:global(html[data-theme="dark"]) .appShell .videoPromo p {
   color: var(--text-secondary);
 }
 

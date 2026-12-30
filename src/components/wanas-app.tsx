@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BookMarked,
@@ -44,6 +45,7 @@ import {
   TriangleAlert,
   UsersRound,
   UserRound,
+  Video,
   X,
 } from "lucide-react";
 import Image from "next/image";
@@ -1047,6 +1049,7 @@ function WanasExperience({
   initialCountry: MatchCountry | null;
 }) {
   const { locale, t, path } = useLocale();
+  const router = useRouter();
   const languageOptions = LANGUAGES.map((item) => ({
     ...item,
     label: t(item.label),
@@ -1058,6 +1061,11 @@ function WanasExperience({
   const formatOnlineCount = () => numberFormatter(locale).format(onlineCount);
   const configured = isSupabaseConfigured();
   const [view, setView] = useState<AppView>("lobby");
+  const [activeHomeCard, setActiveHomeCard] = useState<"chat" | "video">(
+    "chat",
+  );
+  const [homeCardAutoplay, setHomeCardAutoplay] = useState(true);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(0);
   const [booting, setBooting] = useState(configured);
   const [starting, setStarting] = useState(false);
@@ -1208,6 +1216,37 @@ function WanasExperience({
   useEffect(() => {
     onboardingProfileRef.current = onboardingProfile;
   }, [onboardingProfile]);
+
+  useEffect(() => {
+    const motionPreference = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    );
+    const updateMotionPreference = () => {
+      setPrefersReducedMotion(motionPreference.matches);
+    };
+
+    updateMotionPreference();
+    motionPreference.addEventListener("change", updateMotionPreference);
+    return () =>
+      motionPreference.removeEventListener("change", updateMotionPreference);
+  }, []);
+
+  useEffect(() => {
+    if (
+      view !== "lobby" ||
+      !homeCardAutoplay ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setActiveHomeCard((current) =>
+        current === "chat" ? "video" : "chat",
+      );
+    }, 7_000);
+    return () => window.clearTimeout(timer);
+  }, [activeHomeCard, homeCardAutoplay, prefersReducedMotion, view]);
 
   useEffect(() => {
     if (!roomMapReveal) return;
@@ -1761,6 +1800,15 @@ function WanasExperience({
 
     let active = true;
     const client = getSupabaseClient();
+    let channel: RealtimeChannel | null = null;
+    let retryTimer: number | null = null;
+    let retryCount = 0;
+    let retryScheduled = false;
+    let retryLimitLogged = false;
+    const maxRetries = 5;
+    const initialRetryDelayMs = 500;
+    const maxRetryDelayMs = 8_000;
+
     const loadWarnings = async () => {
       const { data, error } = await client
         .from("user_warnings")
@@ -1774,32 +1822,163 @@ function WanasExperience({
       if (active) setUserWarnings(data);
     };
 
+    const removeWarningChannel = async (target: RealtimeChannel) => {
+      try {
+        const result = await client.removeChannel(target);
+        if (result !== "ok") {
+          console.warn("Could not remove the warning Realtime channel.", {
+            status: result,
+          });
+        }
+      } catch (removeError) {
+        console.warn("Could not remove the warning Realtime channel.", {
+          reason:
+            removeError instanceof Error
+              ? removeError.message
+              : String(removeError),
+        });
+      }
+    };
+
+    const scheduleRetry = (
+      status: string,
+      cause: unknown,
+      failedChannel?: RealtimeChannel,
+    ) => {
+      if (!active || retryScheduled || retryLimitLogged) return;
+      const reason =
+        cause instanceof Error
+          ? cause.message
+          : typeof cause === "string"
+            ? cause
+            : cause === null || cause === undefined
+              ? "No error details were returned."
+              : String(cause);
+
+      if (retryCount >= maxRetries) {
+        if (!retryLimitLogged) {
+          retryLimitLogged = true;
+          console.warn("Realtime warning notifications remain unavailable.", {
+            status,
+            reason,
+            attempts: retryCount,
+          });
+        }
+        if (failedChannel) {
+          if (channel === failedChannel) channel = null;
+          void removeWarningChannel(failedChannel);
+        }
+        return;
+      }
+
+      retryCount += 1;
+      retryScheduled = true;
+      const delayMs = Math.min(
+        initialRetryDelayMs * 2 ** (retryCount - 1),
+        maxRetryDelayMs,
+      );
+      console.warn("Realtime warning notification subscription failed; retry scheduled.", {
+        status,
+        reason,
+        attempt: retryCount,
+        maxAttempts: maxRetries,
+        delayMs,
+      });
+
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        const staleChannel = failedChannel ?? channel;
+        if (channel === staleChannel) channel = null;
+
+        void (async () => {
+          if (staleChannel) await removeWarningChannel(staleChannel);
+          if (!active) return;
+          retryScheduled = false;
+          void subscribeToWarnings();
+        })();
+      }, delayMs);
+    };
+
+    const subscribeToWarnings = async () => {
+      if (!active || retryScheduled) return;
+
+      try {
+        const {
+          data: { session },
+          error: sessionError,
+        } = await client.auth.getSession();
+        if (!active) return;
+        if (sessionError) {
+          scheduleRetry("AUTH_SESSION_ERROR", sessionError);
+          return;
+        }
+        if (
+          !session?.access_token ||
+          session.user.id !== currentUserId
+        ) {
+          scheduleRetry(
+            "AUTH_SESSION_MISSING",
+            new Error("No matching authenticated session is available."),
+          );
+          return;
+        }
+
+        await client.realtime.setAuth(session.access_token);
+        if (!active) return;
+
+        const warningChannel = client
+          .channel(`wanas:user-warnings:${currentUserId}`, {
+            config: { private: true },
+          })
+          .on(
+            "broadcast",
+            { event: "warning_changed" },
+            () => {
+              void loadWarnings().catch((loadError: unknown) => {
+                console.error("Could not refresh user warnings", loadError);
+              });
+            },
+          );
+        channel = warningChannel;
+
+        warningChannel.subscribe((status, subscribeError) => {
+          if (!active) return;
+          if (status === "SUBSCRIBED") {
+            if (retryTimer !== null) {
+              window.clearTimeout(retryTimer);
+              retryTimer = null;
+              retryScheduled = false;
+              retryCount = Math.max(0, retryCount - 1);
+            }
+            return;
+          }
+
+          if (
+            status === "CHANNEL_ERROR" ||
+            status === "TIMED_OUT" ||
+            status === "CLOSED"
+          ) {
+            scheduleRetry(status, subscribeError, warningChannel);
+          }
+        });
+      } catch (subscribeError) {
+        scheduleRetry("AUTH_SYNC_ERROR", subscribeError);
+      }
+    };
+
     void loadWarnings().catch((error: unknown) => {
       console.error("Could not load user warnings", error);
     });
-
-    const channel = client
-      .channel(`wanas:user-warnings:${currentUserId}`, {
-        config: { private: true },
-      })
-      .on(
-        "broadcast",
-        { event: "warning_changed" },
-        () => {
-          void loadWarnings().catch((error: unknown) => {
-            console.error("Could not refresh user warnings", error);
-          });
-        },
-      )
-      .subscribe((status) => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("Realtime warning notifications are unavailable.");
-        }
-      });
+    void subscribeToWarnings();
 
     return () => {
       active = false;
-      void client.removeChannel(channel);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      retryTimer = null;
+      retryScheduled = false;
+      const activeChannel = channel;
+      channel = null;
+      if (activeChannel) void removeWarningChannel(activeChannel);
     };
   }, [configured, currentUserId]);
 
@@ -4281,134 +4460,248 @@ function WanasExperience({
                   </button>
                 </div>
               ) : (
-                <>
-                  <div className={styles.cardHeading}>
-                    <div className={styles.cardHeadingTopline}>
-                      <span className={styles.cardEyebrow}>{t("لقاءك يبدأ هنا")}</span>
-                      <span
-                        className={styles.matchOnlineBadge}
-                        aria-label={t("{count} متصلون الآن").replace("{count}", formatOnlineCount())}
-                      >
-                        <span className={styles.matchOnlineDot} aria-hidden="true" />
-                        <strong>
-                          {formatOnlineCount()}
-                        </strong>
-                        <span>{t("متصلون الآن")}</span>
-                      </span>
-                    </div>
-                    <h2>{t("على أي لغة نبدأ؟")}</h2>
-                    <p>{t("اختر ما يريحك، واترك التعارف للبداية.")}</p>
-                  </div>
-
-                  <div className={styles.formFields}>
-                    <div className={styles.formField}>
-                      <label
-                        id="preferred-language-label"
-                        htmlFor="preferred-language"
-                      >
-                        <Languages size={16} />
-                        {t("لغة المحادثة")}
-                      </label>
-                      <PreferenceDropdown
-                        id="preferred-language"
-                        labelledBy="preferred-language-label"
-                        items={languageOptions}
-                        value={language}
-                        onChange={setLanguage}
-                        disabled={booting || starting}
-                      />
-                    </div>
-
-                    <div className={styles.formField}>
-                      <label
-                        id="preferred-country-label"
-                        htmlFor="preferred-country"
-                      >
-                        <MapPin size={16} />
-                        {t("الدولة")}
-                        <small>{t("اختياري")}</small>
-                      </label>
-                      <CountryPicker
-                        id="preferred-country"
-                        labelledBy="preferred-country-label"
-                        value={country}
-                        onChange={(value) => {
-                          if (!isMatchCountry(value)) {
-                            console.error(
-                              "Could not save an unsupported country preference",
-                            );
-                            return;
-                          }
-
-                          setCountry(value);
-                          saveMatchCountry(value);
-                        }}
-                        disabled={booting || starting}
-                      />
-                    </div>
-                  </div>
-
-                  {!configured && (
-                    <div className={styles.configNotice} role="status">
-                      <ShieldAlert size={18} />
-                      <div>
-                        <strong>{t("باقي إعداد صغير قبل البدء")}</strong>
-                        <p>
-                          {t("أكمل إعداد اتصال قاعدة البيانات من إعدادات المشروع، ثم أعد تشغيل التطبيق.")}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {booting && configured && (
-                    <p className={styles.bootMessage} role="status">
-                      <LoaderCircle size={15} className={styles.spin} />
-                      {t("جارٍ استعادة جلستك...")}
-                    </p>
-                  )}
-
-                  <button
-                    type="button"
-                    className={styles.startButton}
-                    onClick={() => void startSearch()}
-                    disabled={
-                      !configured ||
-                      booting ||
-                      starting ||
-                      cancellingSearch ||
-                      maintenanceMode ||
-                      readOnlyMode
-                    }
+                <div
+                  className={styles.matchCarousel}
+                  onFocusCapture={() => setHomeCardAutoplay(false)}
+                  onPointerDownCapture={() => setHomeCardAutoplay(false)}
+                >
+                  <div
+                    className={styles.carouselTabs}
+                    role="group"
+                    aria-label={t("اختر طريقة اللقاء")}
                   >
-                    {starting ? (
-                      <LoaderCircle size={19} className={styles.spin} />
-                    ) : (
-                      <Sparkles size={18} />
-                    )}
-                    <span>{t("ابدأ وَنَس")}</span>
-                    <ArrowLeft
-                      size={18}
-                      className={`${styles.startArrow} ${styles.directionalArrow}`}
-                    />
-                  </button>
+                    <button
+                      type="button"
+                      id="match-card-chat-tab"
+                      className={styles.carouselTab}
+                      aria-pressed={activeHomeCard === "chat"}
+                      aria-controls="match-card-panel"
+                      onClick={() => setActiveHomeCard("chat")}
+                    >
+                      <MessageCircle size={15} aria-hidden="true" />
+                      {t("الدردشة النصية")}
+                    </button>
+                    <button
+                      type="button"
+                      id="match-card-video-tab"
+                      className={styles.carouselTab}
+                      aria-pressed={activeHomeCard === "video"}
+                      aria-controls="match-card-panel"
+                      onClick={() => setActiveHomeCard("video")}
+                    >
+                      <Video size={15} aria-hidden="true" />
+                      {t("مكالمة فيديو")}
+                    </button>
+                  </div>
 
-                  <p className={styles.privacyNote}>
-                    <span className={styles.privacyNoteItem}>
-                      <ShieldCheck size={15} aria-hidden="true" />
-                      <span>
-                        {t("ندخلك كضيف؛ لا نطلب بريدًا أو رقم هاتف.")}
-                      </span>
-                    </span>
-                    <span className={styles.privacyNoteItem}>
-                      <Clock size={14} aria-hidden="true" />
-                      <span>
-                        {t(
-                          "تُحذف المحادثات ورسائلها تلقائيًا خلال 24 ساعة حفاظًا على خصوصيتك.",
+                  <div
+                    key={activeHomeCard}
+                    className={styles.carouselPanel}
+                    id="match-card-panel"
+                    role="tabpanel"
+                    tabIndex={0}
+                    aria-labelledby={
+                      activeHomeCard === "chat"
+                        ? "match-card-chat-tab"
+                        : "match-card-video-tab"
+                    }
+                    aria-live="off"
+                  >
+                    {activeHomeCard === "chat" ? (
+                      <>
+                        <div className={styles.cardHeading}>
+                          <div className={styles.cardHeadingTopline}>
+                            <span className={styles.cardEyebrow}>
+                              {t("لقاءك يبدأ هنا")}
+                            </span>
+                            <span
+                              className={styles.matchOnlineBadge}
+                              aria-label={t("{count} متصلون الآن").replace(
+                                "{count}",
+                                formatOnlineCount(),
+                              )}
+                            >
+                              <span
+                                className={styles.matchOnlineDot}
+                                aria-hidden="true"
+                              />
+                              <strong>{formatOnlineCount()}</strong>
+                              <span>{t("متصلون الآن")}</span>
+                            </span>
+                          </div>
+                          <h2>{t("على أي لغة نبدأ؟")}</h2>
+                          <p>
+                            {t("اختر ما يريحك، واترك التعارف للبداية.")}
+                          </p>
+                        </div>
+
+                        <div className={styles.formFields}>
+                          <div className={styles.formField}>
+                            <label
+                              id="preferred-language-label"
+                              htmlFor="preferred-language"
+                            >
+                              <Languages size={16} />
+                              {t("لغة المحادثة")}
+                            </label>
+                            <PreferenceDropdown
+                              id="preferred-language"
+                              labelledBy="preferred-language-label"
+                              items={languageOptions}
+                              value={language}
+                              onChange={setLanguage}
+                              disabled={booting || starting}
+                            />
+                          </div>
+
+                          <div className={styles.formField}>
+                            <label
+                              id="preferred-country-label"
+                              htmlFor="preferred-country"
+                            >
+                              <MapPin size={16} />
+                              {t("الدولة")}
+                              <small>{t("اختياري")}</small>
+                            </label>
+                            <CountryPicker
+                              id="preferred-country"
+                              labelledBy="preferred-country-label"
+                              value={country}
+                              onChange={(value) => {
+                                if (!isMatchCountry(value)) {
+                                  console.error(
+                                    "Could not save an unsupported country preference",
+                                  );
+                                  return;
+                                }
+
+                                setCountry(value);
+                                saveMatchCountry(value);
+                              }}
+                              disabled={booting || starting}
+                            />
+                          </div>
+                        </div>
+
+                        {!configured && (
+                          <div className={styles.configNotice} role="status">
+                            <ShieldAlert size={18} />
+                            <div>
+                              <strong>
+                                {t("باقي إعداد صغير قبل البدء")}
+                              </strong>
+                              <p>
+                                {t(
+                                  "أكمل إعداد اتصال قاعدة البيانات من إعدادات المشروع، ثم أعد تشغيل التطبيق.",
+                                )}
+                              </p>
+                            </div>
+                          </div>
                         )}
-                      </span>
-                    </span>
-                  </p>
-                </>
+
+                        {booting && configured && (
+                          <p className={styles.bootMessage} role="status">
+                            <LoaderCircle
+                              size={15}
+                              className={styles.spin}
+                            />
+                            {t("جارٍ استعادة جلستك...")}
+                          </p>
+                        )}
+
+                        <button
+                          type="button"
+                          className={styles.startButton}
+                          onClick={() => void startSearch()}
+                          disabled={
+                            !configured ||
+                            booting ||
+                            starting ||
+                            cancellingSearch ||
+                            maintenanceMode ||
+                            readOnlyMode
+                          }
+                        >
+                          {starting ? (
+                            <LoaderCircle
+                              size={19}
+                              className={styles.spin}
+                            />
+                          ) : (
+                            <Sparkles size={18} />
+                          )}
+                          <span>{t("ابدأ وَنَس")}</span>
+                          <ArrowLeft
+                            size={18}
+                            className={`${styles.startArrow} ${styles.directionalArrow}`}
+                          />
+                        </button>
+
+                        <p className={styles.privacyNote}>
+                          <span className={styles.privacyNoteItem}>
+                            <ShieldCheck size={15} aria-hidden="true" />
+                            <span>
+                              {t("ندخلك كضيف؛ لا نطلب بريدًا أو رقم هاتف.")}
+                            </span>
+                          </span>
+                          <span className={styles.privacyNoteItem}>
+                            <Clock size={14} aria-hidden="true" />
+                            <span>
+                              {t(
+                                "تُحذف المحادثات ورسائلها تلقائيًا خلال 24 ساعة حفاظًا على خصوصيتك.",
+                              )}
+                            </span>
+                          </span>
+                        </p>
+                      </>
+                    ) : (
+                      <div className={styles.videoPromo}>
+                        <span className={styles.videoPromoIcon}>
+                          <Video size={27} aria-hidden="true" />
+                        </span>
+                        <span className={styles.cardEyebrow}>
+                          {t("لقاءك يبدأ هنا")}
+                        </span>
+                        <h2>{t("مكالمة فيديو عشوائية")}</h2>
+                        <p>
+                          {t(
+                            "تحدّث وجهًا لوجه مع أشخاص جدد، بأمان واحترام.",
+                          )}
+                        </p>
+                        <span className={styles.videoAgeBadge}>
+                          <ShieldCheck size={15} aria-hidden="true" />
+                          {t("للبالغين 18 عامًا فأكثر")}
+                        </span>
+                        <button
+                          type="button"
+                          className={styles.startButton}
+                          onClick={() => router.push(`/${language}/video`)}
+                        >
+                          <Video size={18} aria-hidden="true" />
+                          <span>{t("ابدأ")}</span>
+                          <ArrowLeft
+                            size={18}
+                            className={`${styles.startArrow} ${styles.directionalArrow}`}
+                          />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className={styles.carouselIndicators}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={styles.carouselIndicator}
+                      data-active={activeHomeCard === "chat"}
+                    />
+                    <span
+                      className={styles.carouselIndicator}
+                      data-active={activeHomeCard === "video"}
+                    />
+                  </div>
+                </div>
               )}
             </aside>
           </section>

@@ -1,0 +1,694 @@
+.page {
+  width: min(1440px, 100%);
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 26px clamp(16px, 3vw, 42px) 36px;
+  color: var(--text-primary);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.brand,
+.headerActions,
+.cardHeading,
+.deviceControls,
+.matchActions,
+.chatHeading,
+.chatComposer {
+  display: flex;
+  align-items: center;
+}
+
+.brand {
+  gap: 13px;
+}
+
+.brandIcon,
+.chatIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 42%);
+  border-radius: 15px;
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+}
+
+.brandIcon {
+  width: 46px;
+  height: 46px;
+}
+
+.brand h1,
+.brand p,
+.interestHeading h2,
+.interestHeading p,
+.chatHeading h2,
+.chatHeading p {
+  margin: 0;
+}
+
+.brand h1 {
+  color: var(--text-emphasis);
+  font-size: 19px;
+  font-weight: 750;
+}
+
+.brand p,
+.interestHeading p,
+.chatHeading p {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.headerActions {
+  gap: 12px;
+}
+
+.readyBadge,
+.connectionBadge,
+.fakeCameraBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.readyBadge {
+  padding: 9px 13px;
+}
+
+.fakeCameraBadge {
+  padding: 7px 10px;
+  border-color: color-mix(in srgb, var(--warning) 48%, var(--border-color));
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-card));
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.readyDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #5da575;
+  box-shadow: 0 0 0 3px rgb(93 165 117 / 14%);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 330px);
+  align-items: stretch;
+  gap: 20px;
+}
+
+.mainColumn {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
+.videoGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.videoCard,
+.matchingCard,
+.chatCard {
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-soft);
+}
+
+.videoCard {
+  padding: 14px;
+}
+
+.cardHeading {
+  min-height: 28px;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: var(--text-emphasis);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.peerCardHeading {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.peerHeadingDetails {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.peerIdentityBadge {
+  display: inline-flex;
+  min-width: 0;
+  max-width: min(100%, 220px);
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--wanas-sand) 60%, var(--border-color));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wanas-sand) 19%, var(--bg-card));
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.peerFlag {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.peerName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connectionBadge {
+  padding: 5px 9px;
+  font-size: 10px;
+}
+
+.remotePreview,
+.localPreview {
+  display: grid;
+  min-height: clamp(210px, 28vw, 340px);
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 22%);
+  border-radius: 15px;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgb(62 99 80 / 46%), transparent 58%),
+    linear-gradient(145deg, #173d35, #10271f 78%);
+  color: #f5f0e6;
+  text-align: center;
+}
+
+.remotePreview {
+  position: relative;
+  align-content: center;
+  gap: 13px;
+  padding: 24px;
+}
+
+.remotePreview p,
+.cameraPlaceholder p,
+.ageNotice p,
+.chatMessages p {
+  margin: 0;
+}
+
+.remotePreview p,
+.cameraPlaceholder p {
+  max-width: 260px;
+  color: rgb(245 240 230 / 78%);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.previewIcon {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  border: 1px solid rgb(226 197 141 / 36%);
+  border-radius: 50%;
+  background: rgb(245 240 230 / 8%);
+  color: var(--wanas-sand);
+}
+
+.ageNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid rgb(226 197 141 / 42%);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--wanas-sand) 16%, var(--bg-card));
+  color: var(--text-secondary);
+}
+
+.ageNotice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--warning);
+}
+
+.ageNotice p {
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.reportButton,
+.deviceButton,
+.deviceOff,
+.interestChip,
+.interestSelected,
+.secondaryButton,
+.endCallButton,
+.smartButton,
+.startButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    transform 150ms ease;
+}
+
+.reportButton {
+  padding: 6px 9px;
+  background: var(--bg-surface);
+  color: var(--danger);
+}
+
+.localPreview {
+  position: relative;
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.audioOnlyMedia {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cameraPlaceholder {
+  display: grid;
+  justify-items: center;
+  gap: 13px;
+  padding: 22px;
+}
+
+.deviceControls {
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.deviceButton,
+.deviceOff {
+  min-height: 37px;
+  padding: 0 11px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.deviceOff {
+  border-color: color-mix(in srgb, var(--danger) 36%, var(--border-color));
+  background: var(--surface-danger);
+  color: var(--danger);
+}
+
+.matchingCard {
+  padding: 19px;
+}
+
+.interestHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: var(--warning);
+}
+
+.interestHeading h2,
+.chatHeading h2 {
+  color: var(--text-emphasis);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.interestList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.interestChip,
+.interestSelected {
+  min-height: 33px;
+  padding: 0 12px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.interestSelected {
+  border-color: var(--wanas-sand);
+  background: color-mix(in srgb, var(--wanas-sand) 24%, var(--bg-card));
+  color: var(--text-emphasis);
+}
+
+.matchActions {
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+.startButton,
+.secondaryButton,
+.smartButton {
+  min-height: 42px;
+  padding: 0 15px;
+}
+
+.startButton {
+  border-color: var(--wanas-green);
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+}
+
+.startButton:disabled {
+  cursor: default;
+  opacity: 0.8;
+}
+
+.secondaryButton {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.endCallButton {
+  min-height: 42px;
+  padding: 0 15px;
+  border-color: color-mix(in srgb, var(--danger) 36%, var(--border-color));
+  background: var(--surface-danger);
+  color: var(--danger);
+}
+
+.smartButton {
+  border-color: rgb(226 197 141 / 52%);
+  background: color-mix(in srgb, var(--wanas-sand) 22%, var(--bg-card));
+  color: var(--text-emphasis);
+}
+
+.reportButton:hover,
+.deviceButton:hover,
+.deviceOff:hover,
+.interestChip:hover,
+.interestSelected:hover,
+.secondaryButton:hover,
+.endCallButton:hover,
+.smartButton:hover,
+.startButton:hover {
+  border-color: var(--wanas-sand);
+  transform: translateY(-1px);
+}
+
+.reportButton:disabled,
+.secondaryButton:disabled,
+.endCallButton:disabled,
+.smartButton:disabled,
+.startButton:disabled,
+.chatComposer button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+.notice {
+  margin: 13px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.audioOnlyButton {
+  margin-top: 9px;
+}
+
+.deviceButton:disabled,
+.deviceOff:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.chatCard {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  padding: 17px;
+}
+
+.chatHeading {
+  gap: 11px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.chatIcon {
+  width: 39px;
+  height: 39px;
+  border-radius: 12px;
+}
+
+.chatMessages {
+  display: grid;
+  flex: 1;
+  min-height: 260px;
+  align-content: end;
+  justify-items: stretch;
+  gap: 9px;
+  padding: 20px 8px;
+  color: var(--text-muted);
+  text-align: start;
+}
+
+.chatMessages p {
+  width: fit-content;
+  max-width: min(230px, 90%);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.chatMessages p:first-child:last-child {
+  justify-self: center;
+  text-align: center;
+}
+
+.ownMessage,
+.partnerMessage {
+  padding: 8px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ownMessage {
+  justify-self: end;
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+}
+
+.partnerMessage {
+  justify-self: start;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.chatComposer {
+  gap: 8px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border-color);
+}
+
+.chatComposer input {
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+  padding: 0 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.chatComposer input:disabled {
+  opacity: 0.65;
+}
+
+.chatComposer button {
+  display: grid;
+  width: 41px;
+  height: 41px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 11px;
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+  opacity: 0.55;
+}
+
+.reportButton:focus-visible,
+.deviceButton:focus-visible,
+.deviceOff:focus-visible,
+.interestChip:focus-visible,
+.interestSelected:focus-visible,
+.secondaryButton:focus-visible,
+.endCallButton:focus-visible,
+.smartButton:focus-visible,
+.startButton:focus-visible {
+  outline: 2px solid var(--warning);
+  outline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chatCard {
+    min-height: 300px;
+  }
+}
+
+@media (max-width: 620px) {
+  .page {
+    padding: 18px 13px 26px;
+  }
+
+  .header {
+    align-items: flex-start;
+    margin-bottom: 18px;
+  }
+
+  .brand {
+    gap: 9px;
+  }
+
+  .brandIcon {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+
+  .brand h1 {
+    font-size: 16px;
+  }
+
+  .brand p {
+    max-width: 190px;
+    font-size: 10px;
+  }
+
+  .headerActions {
+    gap: 7px;
+  }
+
+  .readyBadge {
+    width: 32px;
+    height: 32px;
+    justify-content: center;
+    overflow: hidden;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .peerCardHeading {
+    align-items: flex-start;
+  }
+
+  .peerHeadingDetails {
+    gap: 6px;
+  }
+
+  .peerIdentityBadge {
+    max-width: min(100%, 155px);
+    padding: 4px 7px;
+    font-size: 10px;
+  }
+
+  .fakeCameraBadge {
+    max-width: 115px;
+    padding: 5px 7px;
+    font-size: 9px;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .videoGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .remotePreview,
+  .localPreview {
+    min-height: 225px;
+  }
+
+  .matchingCard {
+    padding: 15px;
+  }
+
+  .matchActions > button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reportButton,
+  .deviceButton,
+  .deviceOff,
+  .interestChip,
+  .interestSelected,
+  .secondaryButton,
+  .endCallButton,
+  .smartButton,
+  .startButton {
+    transition: none;
+  }
+}

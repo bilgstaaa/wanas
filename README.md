@@ -140,8 +140,16 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 3. In the Supabase SQL Editor, apply `supabase/schema.sql`,
    `supabase/visitor_profiles.sql`, `supabase/chat_passport.sql`,
    `supabase/admin_dashboard.sql`, `supabase/chat_ttl.sql`,
-   `supabase/wanas_tree.sql`, and `supabase/messages_cleanup.sql`. Reapply the
-   relevant SQL after application updates that change its schema or policies.
+   `supabase/wanas_tree.sql`, `supabase/messages_cleanup.sql`, and
+   `supabase/video_matchmaking.sql`. Enable anonymous sign-ins in Supabase Auth
+   and private Realtime channels for video signaling. Reapply the relevant SQL
+   after application updates that change its schema or policies.
+   Optional `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USERNAME`, and
+   `NEXT_PUBLIC_TURN_CREDENTIAL` values configure a TURN fallback. `NEXT_PUBLIC_`
+   values are exposed to browsers, so use short-lived TURN credentials rather
+   than permanent secrets. For local development without a physical camera,
+   set `NEXT_PUBLIC_ENABLE_FAKE_CAMERA=true`; the generated test stream is only
+   enabled in development and is never used in production.
 4. After the Vercel domain is available, set Supabase Authentication → URL
    Configuration → Site URL to the production origin. Add the production origin
    and any required Vercel Preview origins to the allowed Redirect URLs; keep

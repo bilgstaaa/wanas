@@ -2650,7 +2650,10 @@ drop policy if exists user_warnings_realtime_receive on realtime.messages;
 create policy user_warnings_realtime_receive
   on realtime.messages for select to authenticated
   using (
-    (select realtime.topic()) = 'wanas:user-warnings:' || (select auth.uid())::text
+    realtime.messages.extension = 'broadcast'
+    and (select realtime.topic()) = (
+      'wanas:user-warnings:' || (select auth.uid())::text
+    )
   );
 
 notify pgrst, 'reload schema';

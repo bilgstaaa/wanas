@@ -5,6 +5,7 @@ import {
   getOnboardingUsernameSuggestions,
   ONBOARDING_AGE_RANGES,
   ONBOARDING_USERNAME_PATTERN,
+  VISITOR_ID_COOKIE,
 } from "@/lib/onboarding";
 import type { Database } from "@/lib/database.types";
 
@@ -43,6 +44,18 @@ function getEdgeCountryCode(request: Request): string | null {
     }
   }
   return null;
+}
+
+function getVisitorIdCookie(request: Request): string | null {
+  const prefix = `${VISITOR_ID_COOKIE}=`;
+  return (
+    request.headers
+      .get("cookie")
+      ?.split(";")
+      .map((cookie) => cookie.trim())
+      .find((cookie) => cookie.startsWith(prefix))
+      ?.slice(prefix.length) ?? null
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -115,6 +128,32 @@ export async function GET(request: Request) {
         persistSession: false,
       },
     });
+    if (searchParams.get("purpose") === "video-country") {
+      if (getVisitorIdCookie(request) !== visitorId) {
+        return errorResponse("معرّف ملف الزائر غير مطابق للمتصفح.", 403);
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("visitor_profiles")
+        .select("country_code")
+        .eq("visitor_id", visitorId)
+        .maybeSingle();
+      if (profileError) {
+        console.error("Could not read video visitor country", profileError.code);
+        return errorResponse("تعذّر قراءة بلد ملف الزائر.", 500);
+      }
+
+      const countryCode =
+        typeof profile?.country_code === "string" &&
+        /^[A-Za-z]{2}$/.test(profile.country_code)
+          ? profile.country_code.toUpperCase()
+          : null;
+      return Response.json(
+        { countryCode },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     if (username) {
       const { data: existing, error: existingError } = await supabase
         .from("visitor_profiles")

@@ -396,6 +396,36 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: string | null;
       };
+      start_video_matchmaking: {
+        Args: {
+          p_excluded_sessions?: string[];
+          p_interests?: string[];
+          p_session_id: string;
+        };
+        Returns: {
+          status: string;
+          room_id: string | null;
+          peer_session_id: string | null;
+          peer_user_id: string | null;
+        }[];
+      };
+      get_video_match_state: {
+        Args: { p_session_id: string };
+        Returns: {
+          status: string;
+          room_id: string | null;
+          peer_session_id: string | null;
+          peer_user_id: string | null;
+        }[];
+      };
+      cancel_video_matchmaking: {
+        Args: { p_session_id: string };
+        Returns: {
+          peer_session_id: string | null;
+          peer_user_id: string | null;
+          room_id: string | null;
+        }[];
+      };
       end_chat_room: {
         Args: { p_room_id: string };
         Returns: boolean;

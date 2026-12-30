@@ -1,6 +1,7 @@
 export const ONBOARDING_STORAGE_KEY = "wanas.onboarding.v1";
 export const ONBOARDING_DRAFT_STORAGE_KEY = "wanas.onboarding-draft.v1";
 export const VISITOR_ID_STORAGE_KEY = "wanas.visitor-id.v1";
+export const VISITOR_ID_COOKIE = "wanas-visitor-id";
 export const ONBOARDING_COOKIE = "wanas-onboarding-complete";
 export const ONBOARDING_MINIMUM_AGE = 16;
 export const LEGACY_ONBOARDING_MAXIMUM_AGE = 120;
@@ -252,18 +253,36 @@ export function clearOnboardingDraft(): void {
 }
 
 export function getOrCreateVisitorId(): string {
+  const visitorIdPattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  let storedCookie: string | undefined;
   try {
-    const storedId = window.localStorage.getItem(VISITOR_ID_STORAGE_KEY);
-    if (
-      storedId &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        storedId,
-      )
-    ) {
-      return storedId;
+    storedCookie = document.cookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${VISITOR_ID_COOKIE}=`))
+      ?.slice(VISITOR_ID_COOKIE.length + 1);
+  } catch (error) {
+    console.error("Could not read the visitor identifier", error);
+  }
+  if (storedCookie && visitorIdPattern.test(storedCookie)) {
+    try {
+      window.localStorage.setItem(VISITOR_ID_STORAGE_KEY, storedCookie);
+    } catch (error) {
+      console.error("Could not save the visitor identifier", error);
     }
-  } catch {
-    // Continue with an in-memory identifier when local storage is unavailable.
+    return storedCookie;
+  }
+
+  let storedId: string | null = null;
+  try {
+    storedId = window.localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+  } catch (error) {
+    console.error("Could not read the visitor identifier", error);
+  }
+  if (storedId && visitorIdPattern.test(storedId)) {
+    writeVisitorIdCookie(storedId);
+    return storedId;
   }
 
   let visitorId: string;
@@ -280,10 +299,21 @@ export function getOrCreateVisitorId(): string {
   }
   try {
     window.localStorage.setItem(VISITOR_ID_STORAGE_KEY, visitorId);
-  } catch {
-    // The local profile remains usable even if this identifier cannot persist.
+  } catch (error) {
+    console.error("Could not save the visitor identifier", error);
   }
+  writeVisitorIdCookie(visitorId);
   return visitorId;
+}
+
+function writeVisitorIdCookie(visitorId: string): void {
+  const secureAttribute =
+    window.location.protocol === "https:" ? "; Secure" : "";
+  try {
+    document.cookie = `${VISITOR_ID_COOKIE}=${visitorId}; Path=/; Max-Age=31536000; SameSite=Lax${secureAttribute}`;
+  } catch (error) {
+    console.error("Could not save the visitor identifier", error);
+  }
 }
 
 export function readOnboardingProfile(): OnboardingProfile | null {

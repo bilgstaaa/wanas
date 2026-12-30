@@ -132,6 +132,22 @@ export type Database = {
           expires_at?: string;
         }
       >;
+      chat_message_reactions: TableDefinition<
+        {
+          room_id: string;
+          message_id: string;
+          user_id: string;
+          reaction: "❤️" | "✨" | "😂" | "🙂" | "😊";
+          created_at: string;
+        },
+        {
+          room_id: string;
+          message_id: string;
+          user_id: string;
+          reaction: "❤️" | "✨" | "😂" | "🙂" | "😊";
+          created_at?: string;
+        }
+      >;
       reports: TableDefinition<
         {
           id: string;

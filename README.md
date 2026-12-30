@@ -29,6 +29,11 @@ SQL Editor. Add the Supabase service role key as
 `SUPABASE_SERVICE_ROLE_KEY` in the server environment (never expose it as a
 `NEXT_PUBLIC_` variable). The IP check endpoint requires this key and verifies
 the signed-in Supabase user before recording their IP or checking bans.
+The schema also creates the room-scoped `chat_message_reactions` table, its
+participant-only RLS policies, and adds it to the `supabase_realtime`
+publication. Reapply the updated schema to existing projects to enable
+persisted, synchronized reactions; keep public access disabled for private
+Realtime room channels.
 To schedule message cleanup, enable `pg_cron` and run the uncommented
 `cron.schedule` example at the end of `supabase/messages_cleanup.sql` once.
 

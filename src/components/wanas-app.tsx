@@ -483,6 +483,7 @@ const REPORT_REASONS = [
 ];
 
 const QUICK_EMOJIS = ["😊", "🙂", "😂", "✨", "🤍", "👋"];
+const REACTION_EMOJIS = ["❤️", "✨", "😂", "🙂", "😊"] as const;
 const NOTICE_DURATION_MS = 5000;
 const QUICK_GAMES = [
   { label: "ده ولا ده؟", message: "نلعب ده ولا ده؟ اختار: بحر ولا جبل؟" },
@@ -630,6 +631,8 @@ type PeerChatPassport =
   Database["public"]["Functions"]["get_peer_chat_passport"]["Returns"];
 type AppView = "lobby" | "searching" | "chat" | "ended";
 type RealtimeStatus = "connecting" | "connected" | "disconnected";
+type MessageReaction = Database["public"]["Tables"]["chat_message_reactions"]["Row"];
+type ReactionEmoji = MessageReaction["reaction"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -651,6 +654,46 @@ function readChatMessage(value: unknown): ChatMessage | null {
   }
 
   return { id, room_id, sender_id, body, created_at, expires_at };
+}
+
+function isReactionEmoji(value: unknown): value is ReactionEmoji {
+  return REACTION_EMOJIS.some((emoji) => emoji === value);
+}
+
+function readMessageReaction(value: unknown): MessageReaction | null {
+  if (!isRecord(value)) return null;
+
+  const { room_id, message_id, user_id, reaction, created_at } = value;
+  if (
+    typeof room_id !== "string" ||
+    typeof message_id !== "string" ||
+    typeof user_id !== "string" ||
+    !isReactionEmoji(reaction) ||
+    typeof created_at !== "string"
+  ) {
+    return null;
+  }
+
+  return { room_id, message_id, user_id, reaction, created_at };
+}
+
+function mergeMessageReactions(
+  current: MessageReaction[],
+  incoming: MessageReaction[],
+): MessageReaction[] {
+  const reactionsByParticipant = new Map(
+    current.map((reaction) => [
+      `${reaction.message_id}:${reaction.user_id}`,
+      reaction,
+    ]),
+  );
+  for (const reaction of incoming) {
+    reactionsByParticipant.set(
+      `${reaction.message_id}:${reaction.user_id}`,
+      reaction,
+    );
+  }
+  return [...reactionsByParticipant.values()];
 }
 
 function mergeMessages(
@@ -846,16 +889,29 @@ function getEndedSummaryText(
 const ChatMessageRow = memo(function ChatMessageRow({
   message,
   mine,
+  reactions,
+  userId,
+  onReactionChange,
   locale,
   t,
 }: {
   message: ChatMessage;
   mine: boolean;
+  reactions: MessageReaction[];
+  userId: string | null;
+  onReactionChange: (
+    messageId: string,
+    reaction: ReactionEmoji | null,
+  ) => void;
   locale: "ar" | "en" | "fr";
   t: (source: string) => string;
 }) {
-  const [reaction, setReaction] = useState<string | null>(null);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
+  const reaction = reactions.find((item) => item.user_id === userId)?.reaction ?? null;
+  const reactionCounts = new Map<ReactionEmoji, number>();
+  for (const item of reactions) {
+    reactionCounts.set(item.reaction, (reactionCounts.get(item.reaction) ?? 0) + 1);
+  }
 
   return (
     <div
@@ -890,16 +946,19 @@ const ChatMessageRow = memo(function ChatMessageRow({
           <div
             className={styles.messageReactionPicker}
             role="group"
-            aria-label={t("اختر تفاعلًا محليًا")}
+            aria-label={t("اختر تفاعلًا")}
           >
-            {QUICK_EMOJIS.slice(0, 5).map((emoji) => (
+            {REACTION_EMOJIS.map((emoji) => (
               <button
                 type="button"
                 key={emoji}
                 aria-label={t("التفاعل بـ {emoji}").replace("{emoji}", emoji)}
                 aria-pressed={reaction === emoji}
                 onClick={() => {
-                  setReaction((current) => (current === emoji ? null : emoji));
+                  onReactionChange(
+                    message.id,
+                    reaction === emoji ? null : emoji,
+                  );
                   setReactionPickerOpen(false);
                 }}
               >
@@ -908,11 +967,29 @@ const ChatMessageRow = memo(function ChatMessageRow({
             ))}
           </div>
         )}
-        {reaction && (
-          <span className={styles.messageReaction} aria-label={t("تفاعلك {reaction}").replace("{reaction}", reaction)}>
-            {reaction}
-          </span>
-        )}
+        <div
+          className={styles.messageReactionList}
+          role="group"
+          aria-label={t("تفاعلات الرسالة")}
+        >
+          {[...reactionCounts].map(([emoji, count]) => (
+            <span
+              className={styles.messageReaction}
+              key={emoji}
+              aria-label={t("التفاعل بـ {emoji}").replace(
+                "{emoji}",
+                `${emoji}${count > 1 ? ` ${numberFormatter(locale).format(count)}` : ""}`,
+              )}
+            >
+              <span aria-hidden="true">{emoji}</span>
+              {count > 1 && (
+                <span className={styles.messageReactionCount}>
+                  {numberFormatter(locale).format(count)}
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -920,12 +997,19 @@ const ChatMessageRow = memo(function ChatMessageRow({
 
 const ChatMessageList = memo(function ChatMessageList({
   messages,
+  reactionsByMessage,
   userId,
+  onReactionChange,
   locale,
   t,
 }: {
   messages: ChatMessage[];
+  reactionsByMessage: Map<string, MessageReaction[]>;
   userId: string | null;
+  onReactionChange: (
+    messageId: string,
+    reaction: ReactionEmoji | null,
+  ) => void;
   locale: "ar" | "en" | "fr";
   t: (source: string) => string;
 }) {
@@ -936,6 +1020,9 @@ const ChatMessageList = memo(function ChatMessageList({
           key={message.id}
           message={message}
           mine={message.sender_id === userId}
+          reactions={reactionsByMessage.get(message.id) ?? []}
+          userId={userId}
+          onReactionChange={onReactionChange}
           locale={locale}
           t={t}
         />
@@ -990,6 +1077,16 @@ function WanasExperience({
   const [room, setRoom] = useState<ChatRoom | null>(null);
   const [peerUserId, setPeerUserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messageReactions, setMessageReactions] = useState<MessageReaction[]>([]);
+  const reactionsByMessage = useMemo(() => {
+    const grouped = new Map<string, MessageReaction[]>();
+    for (const reaction of messageReactions) {
+      const current = grouped.get(reaction.message_id) ?? [];
+      current.push(reaction);
+      grouped.set(reaction.message_id, current);
+    }
+    return grouped;
+  }, [messageReactions]);
   const [language, setLanguage] = useState<string>(
     () =>
       LANGUAGES.find((option) => option.value === initialStart?.language)
@@ -1440,6 +1537,7 @@ function WanasExperience({
       setRoom(data);
       setPeerUserId(peerId);
       setMessages([]);
+      setMessageReactions([]);
       setDraft(t(openingPromptRef.current));
       setEmojiPickerOpen(false);
       setPartnerOnline(false);
@@ -1901,6 +1999,37 @@ function WanasExperience({
       .on(
         "postgres_changes",
         {
+          event: "*",
+          schema: "public",
+          table: "chat_message_reactions",
+          filter: `room_id=eq.${activeRoom.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === "DELETE") {
+            const deleted = readMessageReaction(payload.old);
+            if (deleted) {
+              setMessageReactions((current) =>
+                current.filter(
+                  (reaction) =>
+                    reaction.message_id !== deleted.message_id ||
+                    reaction.user_id !== deleted.user_id,
+                ),
+              );
+            }
+            return;
+          }
+
+          const reaction = readMessageReaction(payload.new);
+          if (reaction) {
+            setMessageReactions((current) =>
+              mergeMessageReactions(current, [reaction]),
+            );
+          }
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
           event: "UPDATE",
           schema: "public",
           table: "chat_rooms",
@@ -2075,7 +2204,26 @@ function WanasExperience({
       setMessages((current) => mergeMessages(current, data));
     }
 
+    async function loadMessageReactions() {
+      const { data, error } = await client
+        .from("chat_message_reactions")
+        .select("*")
+        .eq("room_id", activeRoom.id);
+
+      if (cancelled) return;
+      if (error) {
+        console.error("Could not load chat message reactions", error);
+        setErrorMessage(t("تعذّر تحميل تفاعلات الرسائل."));
+        return;
+      }
+
+      setMessageReactions((current) =>
+        mergeMessageReactions(current, data),
+      );
+    }
+
     void loadMessages();
+    void loadMessageReactions();
 
     return () => {
       cancelled = true;
@@ -2402,6 +2550,7 @@ function WanasExperience({
       setPeerUserId(null);
       setPeerProfileOpen(false);
       setMessages([]);
+      setMessageReactions([]);
       setPeerChatPassport(null);
       setPeerPassportError(false);
       setPeerPassportLoading(false);
@@ -2536,6 +2685,7 @@ function WanasExperience({
       setPeerUserId(null);
       setPeerProfileOpen(false);
       setMessages([]);
+      setMessageReactions([]);
       setDraft("");
       setPartnerOnline(false);
       setPartnerCountry(null);
@@ -2586,6 +2736,7 @@ function WanasExperience({
       setPeerUserId(null);
       setPeerProfileOpen(false);
       setMessages([]);
+      setMessageReactions([]);
       setDraft("");
       setPartnerOnline(false);
       setPartnerCountry(null);
@@ -2626,6 +2777,7 @@ function WanasExperience({
       setPeerUserId(null);
       setPeerProfileOpen(false);
       setMessages([]);
+      setMessageReactions([]);
       setPartnerTyping(false);
       setPartnerCountry(null);
       setEndedMessageCount(null);
@@ -2763,6 +2915,73 @@ function WanasExperience({
       );
     } finally {
       setSending(false);
+    }
+  };
+
+  const changeMessageReaction = async (
+    messageId: string,
+    nextReaction: ReactionEmoji | null,
+  ) => {
+    if (!room || !currentUserId) return;
+
+    const previousReaction = messageReactions.find(
+      (reaction) =>
+        reaction.message_id === messageId &&
+        reaction.user_id === currentUserId,
+    );
+    const optimisticReaction: MessageReaction | null = nextReaction
+      ? {
+          room_id: room.id,
+          message_id: messageId,
+          user_id: currentUserId,
+          reaction: nextReaction,
+          created_at: previousReaction?.created_at ?? new Date().toISOString(),
+        }
+      : null;
+
+    setMessageReactions((current) => {
+      const withoutCurrentUser = current.filter(
+        (reaction) =>
+          reaction.message_id !== messageId ||
+          reaction.user_id !== currentUserId,
+      );
+      return optimisticReaction
+        ? [...withoutCurrentUser, optimisticReaction]
+        : withoutCurrentUser;
+    });
+
+    try {
+      const client = getSupabaseClient();
+      const { error } = nextReaction
+        ? await client.from("chat_message_reactions").upsert(
+            {
+              room_id: room.id,
+              message_id: messageId,
+              user_id: currentUserId,
+              reaction: nextReaction,
+            },
+            { onConflict: "message_id,user_id" },
+          )
+        : await client
+            .from("chat_message_reactions")
+            .delete()
+            .eq("message_id", messageId)
+            .eq("user_id", currentUserId);
+
+      if (error) throw error;
+    } catch (error) {
+      console.error("Could not save chat message reaction", error);
+      setMessageReactions((current) => {
+        const withoutCurrentUser = current.filter(
+          (reaction) =>
+            reaction.message_id !== messageId ||
+            reaction.user_id !== currentUserId,
+        );
+        return previousReaction
+          ? [...withoutCurrentUser, previousReaction]
+          : withoutCurrentUser;
+      });
+      setErrorMessage(t("تعذّر حفظ التفاعل. حاول مجددًا."));
     }
   };
 
@@ -3527,7 +3746,9 @@ function WanasExperience({
               ) : messages.length > 0 ? (
                 <ChatMessageList
                   messages={messages}
+                  reactionsByMessage={reactionsByMessage}
                   userId={currentUserId}
+                  onReactionChange={changeMessageReaction}
                   locale={locale}
                   t={t}
                 />
@@ -3794,7 +4015,11 @@ function WanasExperience({
                       {sending ? (
                         <LoaderCircle size={19} className={styles.spin} />
                       ) : (
-                        <Send size={18} />
+                        <Send
+                          size={18}
+                          strokeWidth={1.85}
+                          className={styles.sendIcon}
+                        />
                       )}
                     </button>
                   </div>
@@ -3832,8 +4057,8 @@ function WanasExperience({
           </section>
 
           <p className={styles.chatFootnote}>
-            <ShieldCheck size={15} />
-            <span>{t("لا تظهر هويتك للطرف الآخر.")}</span>
+            <LockKeyhole size={15} aria-hidden="true" />
+            <span>{t("مشفّر أثناء النقل فقط")}</span>
           </p>
         </main>
       ) : (

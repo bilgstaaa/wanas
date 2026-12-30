@@ -3284,11 +3284,12 @@
 }
 
 .sendButton {
-  display: grid;
+  display: flex;
   width: 48px;
   height: 48px;
   flex: 0 0 auto;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--wanas-green);
   border-radius: 50%;
   background: var(--wanas-green);
@@ -6310,14 +6311,29 @@
 }
 
 .messageReaction {
-  display: grid;
+  display: inline-flex;
   min-width: 25px;
   height: 25px;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   border: 1px solid var(--border-color);
   border-radius: 999px;
   background: var(--bg-surface);
   font-size: 13px;
+}
+
+.messageReactionList {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.messageReactionCount {
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1;
 }
 
 .chatStarterPanel {
@@ -6573,9 +6589,62 @@
 
 .sendButton,
 .sendButton:hover:not(:disabled) {
+  border-color: #d8ded8;
+  background: #f1f3ef;
+  color: #59655e;
+  opacity: 1;
+}
+
+.sendButton:not(:disabled) {
+  border-color: var(--wanas-green);
+  background: var(--wanas-green);
+  color: var(--wanas-ivory);
+}
+
+.sendButton:hover:not(:disabled) {
+  border-color: #204d43;
+  background: #204d43;
+  box-shadow: 0 4px 12px rgb(23 61 53 / 20%);
+  color: #fffefa;
+}
+
+.sendButton:focus-visible {
+  outline: 2px solid #b49a67;
+  outline-offset: 3px;
+}
+
+.sendButton:disabled {
+  border-color: #d8ded8;
+  background: #f1f3ef;
+  color: #59655e;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.sendIcon {
+  flex: 0 0 auto;
+}
+
+:global(html[dir="rtl"]) .sendIcon {
+  transform: scaleX(-1);
+}
+
+:global(html[data-theme="dark"]) .appShell .sendButton:not(:disabled) {
   border-color: var(--accent);
   background: var(--accent);
   color: #241a0b;
+}
+
+:global(html[data-theme="dark"]) .appShell .sendButton:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #241a0b;
+}
+
+:global(html[data-theme="dark"]) .appShell .sendButton:disabled {
+  border-color: var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-muted);
 }
 
 .composerMeta {

@@ -56,6 +56,23 @@ create table if not exists public.messages (
 create index if not exists messages_room_created_idx
   on public.messages (room_id, created_at);
 
+create table if not exists public.chat_message_reactions (
+  room_id uuid not null references public.chat_rooms (id) on delete cascade,
+  message_id uuid not null references public.messages (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  reaction text not null,
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id),
+  constraint chat_message_reactions_emoji_check check (
+    reaction in ('❤️', '✨', '😂', '🙂', '😊')
+  )
+);
+
+create index if not exists chat_message_reactions_room_idx
+  on public.chat_message_reactions (room_id, message_id);
+
+alter table public.chat_message_reactions replica identity full;
+
 create table if not exists public.reports (
   id uuid primary key default gen_random_uuid(),
   room_id uuid not null references public.chat_rooms (id) on delete cascade,
@@ -86,6 +103,7 @@ comment on table public.blocked_sessions is
 alter table public.waiting_queue enable row level security;
 alter table public.chat_rooms enable row level security;
 alter table public.messages enable row level security;
+alter table public.chat_message_reactions enable row level security;
 alter table public.reports enable row level security;
 alter table public.blocked_sessions enable row level security;
 
@@ -93,6 +111,7 @@ revoke all on table
   public.waiting_queue,
   public.chat_rooms,
   public.messages,
+  public.chat_message_reactions,
   public.reports,
   public.blocked_sessions
 from anon, authenticated;
@@ -100,6 +119,8 @@ from anon, authenticated;
 grant select, delete on public.waiting_queue to authenticated;
 grant select on public.chat_rooms to authenticated;
 grant select, insert on public.messages to authenticated;
+grant select, insert, update, delete
+  on public.chat_message_reactions to authenticated;
 grant select, insert on public.reports to authenticated;
 grant select, insert, delete on public.blocked_sessions to authenticated;
 
@@ -152,6 +173,73 @@ create policy messages_insert_active_participant
         )
     )
   );
+
+drop policy if exists chat_message_reactions_read_room_participant
+  on public.chat_message_reactions;
+create policy chat_message_reactions_read_room_participant
+  on public.chat_message_reactions for select to authenticated
+  using (
+    exists (
+      select 1
+      from public.messages as message
+      join public.chat_rooms as room on room.id = message.room_id
+      where message.id = chat_message_reactions.message_id
+        and room.id = chat_message_reactions.room_id
+        and (
+          room.user_one_id = (select auth.uid())
+          or room.user_two_id = (select auth.uid())
+        )
+    )
+  );
+
+drop policy if exists chat_message_reactions_insert_own_active_room
+  on public.chat_message_reactions;
+drop policy if exists chat_message_reactions_insert_own_room
+  on public.chat_message_reactions;
+create policy chat_message_reactions_insert_own_room
+  on public.chat_message_reactions for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists (
+      select 1
+      from public.messages as message
+      join public.chat_rooms as room on room.id = message.room_id
+      where message.id = chat_message_reactions.message_id
+        and room.id = chat_message_reactions.room_id
+        and (
+          room.user_one_id = (select auth.uid())
+          or room.user_two_id = (select auth.uid())
+        )
+    )
+  );
+
+drop policy if exists chat_message_reactions_update_own_active_room
+  on public.chat_message_reactions;
+drop policy if exists chat_message_reactions_update_own_room
+  on public.chat_message_reactions;
+create policy chat_message_reactions_update_own_room
+  on public.chat_message_reactions for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists (
+      select 1
+      from public.messages as message
+      join public.chat_rooms as room on room.id = message.room_id
+      where message.id = chat_message_reactions.message_id
+        and room.id = chat_message_reactions.room_id
+        and (
+          room.user_one_id = (select auth.uid())
+          or room.user_two_id = (select auth.uid())
+        )
+    )
+  );
+
+drop policy if exists chat_message_reactions_delete_own
+  on public.chat_message_reactions;
+create policy chat_message_reactions_delete_own
+  on public.chat_message_reactions for delete to authenticated
+  using (user_id = (select auth.uid()));
 
 drop policy if exists reports_read_own on public.reports;
 create policy reports_read_own
@@ -494,6 +582,17 @@ begin
       and tablename = 'messages'
   ) then
     alter publication supabase_realtime add table public.messages;
+  end if;
+
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'chat_message_reactions'
+  ) then
+    alter publication supabase_realtime
+      add table public.chat_message_reactions;
   end if;
 
   if not exists (

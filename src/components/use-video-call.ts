@@ -72,7 +72,6 @@ type ActiveMatch = {
   peerUserId: string;
 };
 
-const SESSION_STORAGE_KEY = "wanas.video-session.v1";
 const SIGNALING_TOPIC_PREFIX = "wanas:video:";
 const MAX_SIGNALING_RETRIES = 4;
 const INITIAL_SIGNALING_RETRY_DELAY = 500;
@@ -436,24 +435,7 @@ function makeSessionId(): string {
 }
 
 function getSessionId(): string {
-  try {
-    const storedId = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (
-      storedId &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        storedId,
-      )
-    ) {
-      return storedId;
-    }
-
-    const sessionId = makeSessionId();
-    window.sessionStorage.setItem(SESSION_STORAGE_KEY, sessionId);
-    return sessionId;
-  } catch (error) {
-    console.warn("Could not persist the video session identifier", error);
-    return makeSessionId();
-  }
+  return makeSessionId();
 }
 
 function readMatch(data: MatchRow[] | null): MatchRow | null {
@@ -625,23 +607,28 @@ export default function useVideoCall() {
     [],
   );
 
-  const cancelQueue = useCallback(async () => {
-    const client = clientRef.current;
-    const sessionId = sessionIdRef.current;
-    if (!client || !sessionId || !userIdRef.current) return;
+  const cancelQueue = useCallback(
+    async (
+      sessionId = sessionIdRef.current,
+      userId = userIdRef.current,
+    ) => {
+      const client = clientRef.current;
+      if (!client || !sessionId || !userId) return;
 
-    try {
-      const { error: cancelError } = await client.rpc(
-        "cancel_video_matchmaking",
-        { p_session_id: sessionId },
-      );
-      if (cancelError) {
+      try {
+        const { error: cancelError } = await client.rpc(
+          "cancel_video_matchmaking",
+          { p_session_id: sessionId },
+        );
+        if (cancelError) {
+          console.warn("Could not cancel video matchmaking", cancelError);
+        }
+      } catch (cancelError) {
         console.warn("Could not cancel video matchmaking", cancelError);
       }
-    } catch (cancelError) {
-      console.warn("Could not cancel video matchmaking", cancelError);
-    }
-  }, []);
+    },
+    [],
+  );
 
   const terminate = useCallback(
     async (options: {
@@ -651,13 +638,18 @@ export default function useVideoCall() {
       notice?: "blocked";
     }) => {
       if (statusRef.current === "ending") return;
+      const sessionId = sessionIdRef.current;
+      const userId = userIdRef.current;
       if (mountedRef.current) {
         updateStatus("ending");
       } else {
         statusRef.current = "ending";
       }
-      await closeConnection(options.notifyPeer);
-      if (options.cancelQueue) await cancelQueue();
+      const closePromise = closeConnection(options.notifyPeer);
+      sessionIdRef.current = null;
+      userIdRef.current = null;
+      await closePromise;
+      if (options.cancelQueue) await cancelQueue(sessionId, userId);
       if (mountedRef.current) {
         updateStatus("idle");
         setError(options.error ?? null);
@@ -1455,8 +1447,12 @@ export default function useVideoCall() {
   useEffect(() => {
     mountedRef.current = true;
     const onPageHide = () => {
+      const sessionId = sessionIdRef.current;
+      const userId = userIdRef.current;
       void closeConnection(true);
-      void cancelQueue();
+      void cancelQueue(sessionId, userId);
+      sessionIdRef.current = null;
+      userIdRef.current = null;
       updateStatus("idle");
     };
     window.addEventListener("pagehide", onPageHide);

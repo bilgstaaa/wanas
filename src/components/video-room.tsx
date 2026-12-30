@@ -3,6 +3,7 @@
 import {
   Camera,
   CameraOff,
+  ChevronDown,
   Flag,
   Globe2,
   MessageCircle,
@@ -14,11 +15,13 @@ import {
   SkipForward,
   Sparkles,
   Video,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import ThemeToggle from "@/components/theme-toggle";
-import { getOrCreateVisitorId } from "@/lib/onboarding";
 import type { Locale } from "@/lib/locale";
+import BrandMark from "./brand-mark";
 import useVideoCall from "./use-video-call";
 import styles from "./video-room.module.css";
 
@@ -56,8 +59,13 @@ const copy = {
     endCall: "إنهاء المكالمة",
     smartMatch: "مطابقة ذكية",
     chat: "الدردشة",
+    toggleChat: "فتح أو إغلاق الدردشة",
+    closeChat: "إغلاق الدردشة",
     chatPlaceholder: "ستظهر الرسائل هنا عند بدء المحادثة",
     messagePlaceholder: "اكتب رسالة...",
+    remoteVolume: "مستوى صوت الطرف الآخر",
+    muteRemote: "كتم صوت الطرف الآخر",
+    unmuteRemote: "إلغاء كتم صوت الطرف الآخر",
     disconnected: "غير متصل",
     permissionDenied: "تعذر الوصول إلى الكاميرا أو الميكروفون. تحقق من الأذونات وحاول مجددًا.",
     unsupported: "المتصفح لا يدعم الوصول إلى الكاميرا والميكروفون.",
@@ -106,8 +114,13 @@ const copy = {
     endCall: "End call",
     smartMatch: "Smart Match",
     chat: "Chat",
+    toggleChat: "Open or close chat",
+    closeChat: "Close chat",
     chatPlaceholder: "Messages will appear here when a conversation starts",
     messagePlaceholder: "Write a message...",
+    remoteVolume: "Match volume",
+    muteRemote: "Mute match",
+    unmuteRemote: "Unmute match",
     disconnected: "Not connected",
     permissionDenied: "Could not access your camera or microphone. Check permissions and try again.",
     unsupported: "This browser does not support camera and microphone access.",
@@ -156,8 +169,13 @@ const copy = {
     endCall: "Terminer l'appel",
     smartMatch: "Mise en relation intelligente",
     chat: "Discussion",
+    toggleChat: "Ouvrir ou fermer la discussion",
+    closeChat: "Fermer la discussion",
     chatPlaceholder: "Les messages apparaîtront ici au début de la conversation",
     messagePlaceholder: "Écrire un message...",
+    remoteVolume: "Volume du partenaire",
+    muteRemote: "Couper le son du partenaire",
+    unmuteRemote: "Rétablir le son du partenaire",
     disconnected: "Hors ligne",
     permissionDenied: "Accès à la caméra ou au microphone impossible. Vérifiez les autorisations et réessayez.",
     unsupported: "Ce navigateur ne prend pas en charge l'accès à la caméra et au microphone.",
@@ -192,6 +210,13 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const text = copy[locale];
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
+  const remoteAudioContextRef = useRef<AudioContext | null>(null);
+  const remoteGainRef = useRef<GainNode | null>(null);
+  const [remoteVolume, setRemoteVolume] = useState(100);
+  const [isRemoteMuted, setIsRemoteMuted] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isMobileLayout, setIsMobileLayout] = useState(false);
   const [draftMessage, setDraftMessage] = useState("");
   const [isMicOn, setIsMicOn] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(true);
@@ -209,7 +234,14 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     false;
 
   useEffect(() => {
-    getOrCreateVisitorId();
+    const mobileQuery = window.matchMedia("(max-width: 620px)");
+    const updateLayout = () => {
+      setIsMobileLayout(mobileQuery.matches);
+      setIsChatOpen(false);
+    };
+    updateLayout();
+    mobileQuery.addEventListener("change", updateLayout);
+    return () => mobileQuery.removeEventListener("change", updateLayout);
   }, []);
 
   useEffect(() => {
@@ -226,6 +258,82 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
       track.enabled = isCameraOn;
     });
   }, [call.localStream, call.remoteStream, isCameraOn, isMicOn]);
+
+  useEffect(() => {
+    const audio = remoteAudioRef.current;
+    if (!audio) return;
+    audio.srcObject = call.remoteStream;
+    if (!call.remoteStream) {
+      audio.muted = false;
+      return;
+    }
+
+    audio.volume = 1;
+    let context: AudioContext | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+    let gain: GainNode | null = null;
+    try {
+      context = new window.AudioContext();
+      source = context.createMediaStreamSource(call.remoteStream);
+      gain = context.createGain();
+      source.connect(gain);
+      gain.connect(context.destination);
+      gain.gain.value = 1;
+      audio.muted = true;
+      remoteAudioContextRef.current = context;
+      remoteGainRef.current = gain;
+      void context.resume().catch((audioError: unknown) => {
+        console.warn("Could not start remote audio processing", audioError);
+        if (remoteAudioContextRef.current === context) {
+          remoteAudioContextRef.current = null;
+          remoteGainRef.current = null;
+          audio.muted = false;
+          void context?.close();
+        }
+      });
+    } catch (audioError) {
+      console.warn("Web Audio is unavailable; using audio element volume", audioError);
+      source?.disconnect();
+      gain?.disconnect();
+      if (context) void context.close();
+      audio.muted = false;
+      remoteAudioContextRef.current = null;
+      remoteGainRef.current = null;
+    }
+
+    return () => {
+      source?.disconnect();
+      gain?.disconnect();
+      remoteGainRef.current = null;
+      remoteAudioContextRef.current = null;
+      if (context) {
+        void context.close().catch((audioError: unknown) => {
+          console.warn("Could not close the remote audio context", audioError);
+        });
+      }
+    };
+  }, [call.remoteStream]);
+
+  useEffect(() => {
+    const level = isRemoteMuted ? 0 : remoteVolume / 100;
+    if (remoteAudioRef.current) remoteAudioRef.current.volume = level;
+    if (remoteGainRef.current) {
+      remoteGainRef.current.gain.setTargetAtTime(
+        level,
+        remoteAudioContextRef.current?.currentTime ?? 0,
+        0.04,
+      );
+    }
+  }, [call.remoteStream, isRemoteMuted, remoteVolume]);
+
+  const resumeRemoteAudio = () => {
+    const context = remoteAudioContextRef.current;
+    if (context?.state === "suspended") {
+      void context.resume().catch((audioError: unknown) => {
+        console.warn("Could not resume remote audio", audioError);
+      });
+    }
+  };
 
   const toggleMicrophone = () => {
     const nextState = !isMicOn;
@@ -257,6 +365,24 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     if (await call.sendMessage(draftMessage)) setDraftMessage("");
   };
 
+  const handleSkip = () => {
+    setDraftMessage("");
+    setIsChatOpen(false);
+    void call.skip();
+  };
+
+  const handleEndCall = () => {
+    setDraftMessage("");
+    setIsChatOpen(false);
+    void call.endCall();
+  };
+
+  const isPrivacyCurtainVisible =
+    call.status === "requesting" ||
+    call.status === "searching" ||
+    call.status === "connecting" ||
+    call.status === "ending";
+
   const connectionLabel = {
     idle: text.disconnected,
     requesting: text.requesting,
@@ -283,7 +409,11 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     : null;
 
   return (
-    <main className={styles.page} dir={locale === "ar" ? "rtl" : "ltr"}>
+    <main
+      className={styles.page}
+      data-status={call.status}
+      dir={locale === "ar" ? "rtl" : "ltr"}
+    >
       <header className={styles.header}>
         <div className={styles.brand}>
           <span className={styles.brandIcon} aria-hidden="true">
@@ -337,15 +467,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                     </span>
                   )}
                 </div>
-                <button
-                  className={styles.reportButton}
-                  disabled={!hasCall}
-                  onClick={() => void call.reportAndBlock()}
-                  type="button"
-                >
-                  <Flag size={15} aria-hidden="true" />
-                  {text.report}
-                </button>
               </div>
               <div className={styles.remotePreview}>
                 {call.remoteStream && hasRemoteVideoTrack ? (
@@ -354,6 +475,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                     autoPlay
                     className={styles.video}
                     playsInline
+                    muted
                   />
                 ) : (
                   <>
@@ -363,6 +485,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                         autoPlay
                         aria-hidden="true"
                         className={styles.audioOnlyMedia}
+                        muted
                         playsInline
                       />
                     )}
@@ -374,6 +497,70 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                     </p>
                   </>
                 )}
+                <span className={styles.watermark} aria-hidden="true">
+                  <BrandMark size={24} />
+                </span>
+                <audio
+                  ref={remoteAudioRef}
+                  autoPlay
+                  className={styles.audioOnlyMedia}
+                  playsInline
+                />
+                <div
+                  aria-hidden={!isPrivacyCurtainVisible}
+                  className={`${styles.privacyCurtain} ${
+                    isPrivacyCurtainVisible ? styles.privacyCurtainVisible : ""
+                  }`}
+                  role={isPrivacyCurtainVisible ? "status" : undefined}
+                >
+                  <span className={styles.privacySpinner} aria-hidden="true" />
+                  <span>{connectionLabel}</span>
+                </div>
+                <div className={styles.remoteAudioControl}>
+                  <button
+                    aria-label={isRemoteMuted ? text.unmuteRemote : text.muteRemote}
+                    aria-pressed={isRemoteMuted}
+                    className={styles.volumeButton}
+                    onClick={() => {
+                      setIsRemoteMuted((current) => !current);
+                      resumeRemoteAudio();
+                    }}
+                    type="button"
+                  >
+                    {isRemoteMuted ? (
+                      <VolumeX size={17} aria-hidden="true" />
+                    ) : (
+                      <Volume2 size={17} aria-hidden="true" />
+                    )}
+                  </button>
+                  <label className={styles.volumeSlider}>
+                    <span className={styles.visuallyHidden}>{text.remoteVolume}</span>
+                    <input
+                      aria-label={text.remoteVolume}
+                      max={100}
+                      min={0}
+                      onChange={(event) => {
+                        setRemoteVolume(Number(event.target.value));
+                        resumeRemoteAudio();
+                      }}
+                      type="range"
+                      value={remoteVolume}
+                    />
+                  </label>
+                  <span className={styles.volumeValue} aria-hidden="true">
+                    {remoteVolume}%
+                  </span>
+                  <span
+                    className={styles.audioWave}
+                    data-active={!isRemoteMuted && remoteVolume > 0}
+                    aria-hidden="true"
+                  >
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </div>
               </div>
               <div className={styles.ageNotice}>
                 <ShieldCheck size={17} aria-hidden="true" />
@@ -410,30 +597,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                   </div>
                 )}
               </div>
-              <div className={styles.deviceControls}>
-                <button
-                  aria-label={text.microphone}
-                  aria-pressed={isMicOn}
-                  className={isMicOn ? styles.deviceButton : styles.deviceOff}
-                  disabled={Boolean(call.localStream && !hasLocalAudioTrack)}
-                  onClick={toggleMicrophone}
-                  type="button"
-                >
-                  {isMicOn ? <Mic size={17} /> : <MicOff size={17} />}
-                  <span>{text.microphone}</span>
-                </button>
-                <button
-                  aria-label={text.camera}
-                  aria-pressed={isCameraOn}
-                  className={isCameraOn ? styles.deviceButton : styles.deviceOff}
-                  disabled={Boolean(call.localStream && !hasLocalVideoTrack)}
-                  onClick={toggleCamera}
-                  type="button"
-                >
-                  {isCameraOn ? <Camera size={17} /> : <CameraOff size={17} />}
-                  <span>{text.camera}</span>
-                </button>
-              </div>
             </article>
           </div>
 
@@ -467,6 +630,47 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
             </div>
             <div className={styles.matchActions}>
               <button
+                aria-label={text.microphone}
+                aria-pressed={isMicOn}
+                className={isMicOn ? styles.deviceButton : styles.deviceOff}
+                disabled={Boolean(call.localStream && !hasLocalAudioTrack)}
+                onClick={toggleMicrophone}
+                type="button"
+              >
+                {isMicOn ? <Mic size={17} /> : <MicOff size={17} />}
+                <span>{text.microphone}</span>
+              </button>
+              <button
+                aria-label={text.camera}
+                aria-pressed={isCameraOn}
+                className={isCameraOn ? styles.deviceButton : styles.deviceOff}
+                disabled={Boolean(call.localStream && !hasLocalVideoTrack)}
+                onClick={toggleCamera}
+                type="button"
+              >
+                {isCameraOn ? <Camera size={17} /> : <CameraOff size={17} />}
+                <span>{text.camera}</span>
+              </button>
+              <button
+                className={styles.reportButton}
+                disabled={!hasCall}
+                onClick={() => void call.reportAndBlock()}
+                type="button"
+              >
+                <Flag size={15} aria-hidden="true" />
+                <span>{text.report}</span>
+              </button>
+              <button
+                aria-expanded={isChatOpen}
+                aria-label={text.toggleChat}
+                className={styles.chatToggle}
+                onClick={() => setIsChatOpen((current) => !current)}
+                type="button"
+              >
+                <MessageCircle size={17} aria-hidden="true" />
+                <span>{text.chat}</span>
+              </button>
+              <button
                 className={styles.startButton}
                 disabled={call.status !== "idle"}
                 onClick={() => void call.start()}
@@ -486,7 +690,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               <button
                 className={styles.secondaryButton}
                 disabled={call.status === "idle" || call.status === "requesting"}
-                onClick={() => void call.skip()}
+                onClick={handleSkip}
                 type="button"
               >
                 <SkipForward size={17} aria-hidden="true" />
@@ -495,7 +699,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               {(hasCall || call.status === "searching") && (
                 <button
                   className={styles.endCallButton}
-                  onClick={() => void call.endCall()}
+                  onClick={handleEndCall}
                   type="button"
                 >
                   <PhoneOff size={17} aria-hidden="true" />
@@ -557,7 +761,12 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
           </section>
         </section>
 
-        <aside className={styles.chatCard} aria-label={text.chat}>
+        <aside
+          aria-hidden={isMobileLayout && !isChatOpen}
+          className={`${styles.chatCard} ${isChatOpen ? styles.chatOpen : ""}`}
+          inert={isMobileLayout && !isChatOpen}
+          aria-label={text.chat}
+        >
           <div className={styles.chatHeading}>
             <span className={styles.chatIcon} aria-hidden="true">
               <MessageCircle size={18} />
@@ -566,6 +775,14 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               <h2>{text.chat}</h2>
               <p>{connectionLabel}</p>
             </div>
+            <button
+              aria-label={text.closeChat}
+              className={styles.chatCloseButton}
+              onClick={() => setIsChatOpen(false)}
+              type="button"
+            >
+              <ChevronDown size={18} aria-hidden="true" />
+            </button>
           </div>
           <div className={styles.chatMessages}>
             {call.messages.length ? (

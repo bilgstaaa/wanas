@@ -84,6 +84,18 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
+  animation: identityIn 320ms ease both;
+}
+
+@keyframes identityIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .readyBadge {
@@ -135,6 +147,12 @@
   border-radius: 20px;
   background: var(--bg-card);
   box-shadow: var(--shadow-soft);
+}
+
+.chatCard {
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 220ms ease;
 }
 
 .videoCard {
@@ -222,6 +240,191 @@
   align-content: center;
   gap: 13px;
   padding: 24px;
+}
+
+.watermark {
+  position: absolute;
+  z-index: 1;
+  bottom: 17%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  color: rgb(245 240 230 / 11%);
+  opacity: 0.3;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.privacyCurtain {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgb(8 20 17 / 88%);
+  color: var(--wanas-ivory);
+  font-size: 13px;
+  font-weight: 650;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 240ms ease,
+    visibility 240ms ease;
+}
+
+.privacyCurtainVisible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.privacySpinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgb(245 240 230 / 30%);
+  border-top-color: var(--wanas-sand);
+  border-radius: 50%;
+  animation: privacySpin 900ms linear infinite;
+}
+
+.remoteAudioControl {
+  position: absolute;
+  z-index: 5;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 1px solid rgb(245 240 230 / 22%);
+  border-radius: 999px;
+  background: rgb(10 25 21 / 74%);
+  color: var(--wanas-ivory);
+  backdrop-filter: blur(12px);
+}
+
+.volumeButton,
+.chatToggle,
+.chatCloseButton {
+  display: inline-flex;
+  min-width: 38px;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.chatToggle,
+.chatCloseButton {
+  display: none;
+}
+
+.chatCloseButton {
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  margin-inline-start: auto;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.volumeButton {
+  width: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border-color: rgb(245 240 230 / 20%);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--wanas-ivory);
+}
+
+.volumeSlider {
+  display: flex;
+  width: clamp(68px, 12vw, 112px);
+  align-items: center;
+}
+
+.volumeSlider input {
+  width: 100%;
+  height: 22px;
+  accent-color: var(--wanas-sand);
+  cursor: pointer;
+}
+
+.volumeValue {
+  min-width: 30px;
+  color: var(--wanas-ivory);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.audioWave {
+  display: flex;
+  height: 20px;
+  align-items: center;
+  gap: 2px;
+}
+
+.audioWave i {
+  display: block;
+  width: 3px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--wanas-sand);
+}
+
+.audioWave[data-active="true"] i {
+  animation: audioWave 760ms ease-in-out infinite alternate;
+}
+
+.audioWave i:nth-child(2) {
+  animation-delay: 130ms;
+}
+
+.audioWave i:nth-child(3) {
+  animation-delay: 260ms;
+}
+
+.audioWave i:nth-child(4) {
+  animation-delay: 390ms;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@keyframes privacySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes audioWave {
+  from {
+    height: 4px;
+    opacity: 0.55;
+  }
+  to {
+    height: 17px;
+    opacity: 1;
+  }
 }
 
 .remotePreview p,
@@ -575,6 +778,9 @@
 }
 
 .reportButton:focus-visible,
+.volumeButton:focus-visible,
+.chatToggle:focus-visible,
+.chatCloseButton:focus-visible,
 .deviceButton:focus-visible,
 .deviceOff:focus-visible,
 .interestChip:focus-visible,
@@ -599,84 +805,352 @@
 
 @media (max-width: 620px) {
   .page {
-    padding: 18px 13px 26px;
+    display: flex;
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
+    flex-direction: column;
+    gap: 8px;
+    overflow: hidden;
+    padding: 9px 10px calc(10px + env(safe-area-inset-bottom));
   }
 
   .header {
-    align-items: flex-start;
-    margin-bottom: 18px;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
   }
 
   .brand {
-    gap: 9px;
-  }
-
-  .brandIcon {
-    width: 40px;
-    height: 40px;
-    border-radius: 13px;
-  }
-
-  .brand h1 {
-    font-size: 16px;
-  }
-
-  .brand p {
-    max-width: 190px;
-    font-size: 10px;
-  }
-
-  .headerActions {
+    min-width: 0;
     gap: 7px;
   }
 
+  .brandIcon {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+  }
+
+  .brand h1 {
+    font-size: 13px;
+  }
+
+  .brand p {
+    display: none;
+  }
+
+  .headerActions {
+    flex: 0 0 auto;
+    gap: 5px;
+  }
+
   .readyBadge {
-    width: 32px;
-    height: 32px;
+    width: 29px;
+    height: 29px;
     justify-content: center;
     overflow: hidden;
     padding: 0;
     font-size: 0;
   }
 
-  .peerCardHeading {
-    align-items: flex-start;
-  }
-
-  .peerHeadingDetails {
-    gap: 6px;
-  }
-
-  .peerIdentityBadge {
-    max-width: min(100%, 155px);
-    padding: 4px 7px;
-    font-size: 10px;
+  .readyBadge .readyDot {
+    flex: 0 0 auto;
   }
 
   .fakeCameraBadge {
-    max-width: 115px;
-    padding: 5px 7px;
-    font-size: 9px;
+    max-width: 95px;
+    padding: 4px 6px;
+    font-size: 8px;
     text-align: center;
     white-space: normal;
   }
 
-  .videoGrid {
-    grid-template-columns: minmax(0, 1fr);
+  .workspace {
+    position: relative;
+    display: block;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
-  .remotePreview,
+  .mainColumn {
+    position: absolute;
+    inset: 0;
+    display: block;
+    min-height: 0;
+  }
+
+  .videoGrid {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+
+  .remoteCard {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 18px;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .peerCardHeading {
+    position: absolute;
+    z-index: 3;
+    top: 10px;
+    right: 10px;
+    left: 10px;
+    min-height: 38px;
+    align-items: center;
+    margin: 0;
+    padding: 0 7px;
+    color: var(--wanas-ivory);
+    text-shadow: 0 1px 5px rgb(0 0 0 / 55%);
+  }
+
+  .peerHeadingDetails {
+    gap: 7px;
+  }
+
+  .peerIdentityBadge {
+    max-width: min(58vw, 210px);
+    border-color: rgb(245 240 230 / 22%);
+    background: rgb(10 25 21 / 72%);
+    color: var(--wanas-ivory);
+    backdrop-filter: blur(12px);
+  }
+
+  .remotePreview {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+    padding: 58px 15px 162px;
+    border: 0;
+    border-radius: 18px;
+  }
+
+  .remotePreview > .video {
+    position: absolute;
+    inset: 0;
+    min-height: 0;
+    object-fit: cover;
+  }
+
+  .remotePreview > p {
+    z-index: 1;
+  }
+
+  .watermark {
+    bottom: 24%;
+  }
+
+  .remoteAudioControl {
+    right: 10px;
+    bottom: 160px;
+    min-height: 40px;
+    gap: 6px;
+    padding: 4px 7px;
+  }
+
+  .volumeSlider {
+    width: 68px;
+  }
+
+  .localCard {
+    position: absolute;
+    z-index: 3;
+    top: 54px;
+    right: 10px;
+    width: clamp(90px, 27vw, 124px);
+    height: clamp(124px, 34vw, 164px);
+    padding: 5px;
+    border-color: rgb(245 240 230 / 46%);
+    border-radius: 14px;
+    background: rgb(10 25 21 / 82%);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  }
+
+  .localCard > .cardHeading {
+    display: none;
+  }
+
   .localPreview {
-    min-height: 225px;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 10px;
+  }
+
+  .cameraPlaceholder {
+    gap: 5px;
+    padding: 5px;
+  }
+
+  .cameraPlaceholder .previewIcon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .cameraPlaceholder p {
+    font-size: 9px;
+    line-height: 1.35;
+  }
+
+  .ageNotice {
+    display: none;
   }
 
   .matchingCard {
-    padding: 15px;
+    position: absolute;
+    z-index: 5;
+    display: flex;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    flex-direction: column-reverse;
+    gap: 5px;
+    overflow: visible;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    pointer-events: none;
+  }
+
+  .interestHeading,
+  .interestList {
+    display: none;
+  }
+
+  .matchActions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 8px;
+    border: 1px solid rgb(245 240 230 / 22%);
+    border-radius: 17px;
+    background: rgb(10 25 21 / 86%);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+    backdrop-filter: blur(14px);
+    pointer-events: auto;
+  }
+
+  .matchingCard > .notice,
+  .matchingCard > .audioOnlyButton {
+    pointer-events: auto;
+  }
+
+  .matchingCard > .notice {
+    max-height: 48px;
+    overflow: auto;
+    margin: 0;
+    padding: 6px 9px;
+    border: 1px solid rgb(245 240 230 / 20%);
+    border-radius: 10px;
+    background: rgb(10 25 21 / 86%);
+    color: var(--wanas-ivory);
+  }
+
+  .matchingCard > .audioOnlyButton {
+    min-height: 36px;
+    margin: 0;
+    padding: 4px 8px;
+    background: rgb(10 25 21 / 86%);
+    color: var(--wanas-ivory);
   }
 
   .matchActions > button {
-    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 43px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px 2px;
+    border-radius: 10px;
+    font-size: 9px;
+    line-height: 1.1;
+    white-space: nowrap;
   }
+
+  .matchActions > button > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .matchActions > .endCallButton {
+    grid-column: 1 / -1;
+    min-height: 34px;
+    flex-direction: row;
+  }
+
+  .chatToggle {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  .chatCloseButton {
+    display: inline-flex;
+  }
+
+  .chatCard {
+    position: absolute;
+    z-index: 7;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: min(68%, 470px);
+    min-height: 0;
+    padding: 12px;
+    border-radius: 18px;
+    background: var(--bg-card);
+    transform: translateY(calc(100% - 48px));
+    will-change: transform;
+  }
+
+  .chatCard.chatOpen {
+    transform: translateY(0);
+  }
+
+  .chatHeading {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding-bottom: 9px;
+  }
+
+  .chatHeading h2 {
+    font-size: 13px;
+  }
+
+  .chatHeading p {
+    font-size: 10px;
+  }
+
+  .chatMessages {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 5px;
+  }
+
+  .chatComposer {
+    flex: 0 0 auto;
+  }
+
+  .notice {
+    font-size: 10px;
+  }
+
+  .video {
+    min-height: 0;
+  }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -690,5 +1164,16 @@
   .smartButton,
   .startButton {
     transition: none;
+  }
+
+  .chatCard,
+  .privacyCurtain {
+    transition: none;
+  }
+
+  .privacySpinner,
+  .audioWave i,
+  .peerIdentityBadge {
+    animation: none;
   }
 }

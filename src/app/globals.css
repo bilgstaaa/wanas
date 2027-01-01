@@ -25,6 +25,9 @@
   --surface-danger: #fff3ef;
   --surface-success: #edf4ee;
   --surface-warning: #fff8e9;
+  --badge-bg: #f0ece2;
+  --badge-border: rgb(37 45 41 / 16%);
+  --badge-text: #39473f;
 }
 
 html[data-theme="dark"] {
@@ -48,6 +51,9 @@ html[data-theme="dark"] {
   --surface-danger: #321f1d;
   --surface-success: #1d3025;
   --surface-warning: #30291c;
+  --badge-bg: #25352d;
+  --badge-border: rgb(225 235 227 / 20%);
+  --badge-text: #f0f4ef;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -72,7 +78,34 @@ html[data-theme="dark"] {
     --surface-danger: #321f1d;
     --surface-success: #1d3025;
     --surface-warning: #30291c;
+    --badge-bg: #25352d;
+    --badge-border: rgb(225 235 227 / 20%);
+    --badge-text: #f0f4ef;
   }
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) [class*="eyebrow"]:not([class*="eyebrowLine"]) {
+    display: inline-flex;
+    width: fit-content;
+    align-items: center;
+    padding: 5px 9px;
+    border: 1px solid var(--badge-border);
+    border-radius: 999px;
+    background: var(--badge-bg);
+    color: var(--badge-text);
+  }
+}
+
+html[data-theme="dark"] [class*="eyebrow"]:not([class*="eyebrowLine"]) {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 5px 9px;
+  border: 1px solid var(--badge-border);
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--badge-text);
 }
 
 @theme inline {

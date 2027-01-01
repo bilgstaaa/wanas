@@ -1382,7 +1382,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               <button
                 type="button"
                 disabled={observerActionBusy}
-                onClick={() => void respondToObserverRequest(false)}
+                onClick={() => void stopObservation()}
               >
                 {text.observerWithdraw}
               </button>

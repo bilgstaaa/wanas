@@ -277,16 +277,21 @@ export default function VideoDashboard({
 
   const handleObserverSignal = useCallback(
     async (payload: unknown, current: Observation) => {
-      if (
-        !isRecord(payload) ||
-        typeof payload.from !== "string" ||
-        payload.to !== "admin"
-      ) {
-        if (isRecord(payload) && payload.kind === "stop") {
+      if (!isRecord(payload)) {
+        return;
+      }
+      if (payload.kind === "stop") {
+        if (
+          payload.to === "admin" &&
+          typeof payload.from === "string" &&
+          [current.room.user_a_id, current.room.user_b_id].includes(payload.from)
+        ) {
           await finishObservation(false, true);
         }
         return;
       }
+      if (typeof payload.from !== "string" || payload.to !== "admin") return;
+
       const peerId = payload.from;
       if (
         peerId !== current.room.user_a_id &&
@@ -297,10 +302,6 @@ export default function VideoDashboard({
       const peerName: PeerName =
         peerId === current.room.user_a_id ? "a" : "b";
 
-      if (payload.kind === "stop" && payload.to === "admin") {
-        await finishObservation(false, true);
-        return;
-      }
       if (payload.kind === "offer") {
         if (
           !isRecord(payload.description) ||
@@ -345,6 +346,7 @@ export default function VideoDashboard({
             });
           };
         }
+        if (peerConnection.signalingState !== "stable") return;
         await peerConnection.setRemoteDescription({
           type: "offer",
           sdp: payload.description.sdp,
@@ -437,7 +439,21 @@ export default function VideoDashboard({
       channel.on("broadcast", { event: "observer-signal" }, ({ payload }) => {
         void handleObserverSignal(payload, nextObservation).catch((signalError: unknown) => {
           console.error("Could not process video observer signaling", signalError);
-          void finishObservation(true, true);
+          if (
+            isRecord(payload) &&
+            typeof payload.from === "string" &&
+            [nextObservation.room.user_a_id, nextObservation.room.user_b_id].includes(
+              payload.from,
+            )
+          ) {
+            const failedPeer: PeerName =
+              payload.from === nextObservation.room.user_a_id ? "a" : "b";
+            setPeerStatus((current) => ({ ...current, [failedPeer]: "failed" }));
+          }
+          setFeedback(
+            t("تعذر إعادة التفاوض مع أحد الطرفين. ستبقى شاشة المراقبة مفتوحة."),
+            true,
+          );
         });
       });
 

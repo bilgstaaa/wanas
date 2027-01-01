@@ -7,7 +7,10 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase";
 import type { Database } from "@/lib/database.types";
-import { getVideoIceServers } from "@/lib/video-webrtc";
+import {
+  createVideoIceRestartOffer,
+  getVideoIceServers,
+} from "@/lib/video-webrtc";
 import {
   getOrCreateVisitorId,
   readOnboardingProfile,
@@ -620,7 +623,7 @@ export default function useVideoCall(locale: Locale) {
           console.warn("Could not remove the observer signaling channel", removeError);
         }
       }
-      if (mountedRef.current) {
+      if (mountedRef.current && !keepPolling) {
         setObserverInvite(null);
         setIsObserverActive(false);
       }
@@ -643,7 +646,13 @@ export default function useVideoCall(locale: Locale) {
         return;
       }
       if (observerSessionIdRef.current === observerSessionId) return;
-      await closeObserverConnection(false, false, true);
+      if (
+        observerPeerConnectionRef.current ||
+        observerChannelRef.current ||
+        observerSessionIdRef.current
+      ) {
+        await closeObserverConnection(false, false, true);
+      }
       observerSessionIdRef.current = observerSessionId;
       try {
         await syncRealtimeAuth(client, userId);
@@ -681,6 +690,8 @@ export default function useVideoCall(locale: Locale) {
 
       const pendingCandidates: RTCIceCandidateInit[] = [];
       let offerStarted = false;
+      let iceRestartInProgress = false;
+      let iceRestartAttempts = 0;
       const sendObserverSignal = async (
         kind: "offer" | "ice-candidate" | "stop",
         detail: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } = {},
@@ -709,11 +720,25 @@ export default function useVideoCall(locale: Locale) {
       };
       peerConnection.onconnectionstatechange = () => {
         if (
-          peerConnection.connectionState === "failed" ||
-          peerConnection.connectionState === "closed"
+          observerPeerConnectionRef.current !== peerConnection ||
+          peerConnection.connectionState !== "failed" ||
+          iceRestartInProgress ||
+          iceRestartAttempts >= 3
         ) {
-          void closeObserverConnection(true);
+          return;
         }
+        iceRestartInProgress = true;
+        iceRestartAttempts += 1;
+        void createVideoIceRestartOffer(peerConnection)
+          .then((description) =>
+            sendObserverSignal("offer", { description }),
+          )
+          .catch((restartError: unknown) => {
+            console.warn("Could not restart the observer video connection", restartError);
+          })
+          .finally(() => {
+            iceRestartInProgress = false;
+          });
       };
 
       channel
@@ -811,7 +836,6 @@ export default function useVideoCall(locale: Locale) {
             status === "CLOSED"
           ) {
             console.error("Observer signaling channel failed", subscribeError);
-            void closeObserverConnection(true);
           }
         });
     },
@@ -1940,8 +1964,29 @@ export default function useVideoCall(locale: Locale) {
   );
 
   const stopObservation = useCallback(async () => {
+    const observerSessionId =
+      observerSessionIdRef.current ?? observerInvite?.observerSessionId;
+    const sessionId = sessionIdRef.current;
+    if (
+      observerSessionId &&
+      sessionId &&
+      !observerSessionIdRef.current
+    ) {
+      const { error: stopError } = await clientRef.current?.rpc(
+        "video_stop_observer_session",
+        {
+          p_observer_session_id: observerSessionId,
+          p_session_id: sessionId,
+        },
+      ) ?? { error: null };
+      if (stopError) throw stopError;
+      suppressedObserverSessionIdRef.current = observerSessionId;
+      setObserverInvite(null);
+      setIsObserverActive(false);
+      return;
+    }
     await closeObserverConnection(true);
-  }, [closeObserverConnection]);
+  }, [closeObserverConnection, observerInvite]);
 
   const leaveRoom = useCallback(async () => {
     if (isLeavingRef.current) return;

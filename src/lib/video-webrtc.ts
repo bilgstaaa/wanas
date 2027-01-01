@@ -19,3 +19,22 @@ export function getVideoIceServers(): RTCIceServer[] {
 
   return servers;
 }
+
+export async function createVideoIceRestartOffer(
+  peerConnection: RTCPeerConnection,
+): Promise<RTCSessionDescriptionInit> {
+  if (peerConnection.signalingState !== "stable") {
+    throw new Error(
+      `Cannot restart video ICE while signaling is ${peerConnection.signalingState}.`,
+    );
+  }
+
+  peerConnection.restartIce();
+  const offer = await peerConnection.createOffer({ iceRestart: true });
+  await peerConnection.setLocalDescription(offer);
+  if (!peerConnection.localDescription) {
+    throw new Error("The video ICE restart did not produce a local description.");
+  }
+
+  return peerConnection.localDescription.toJSON();
+}

@@ -13,6 +13,9 @@
 }
 
 .header,
+.headerTop,
+.headerNavigation,
+.brandGroup,
 .brand,
 .headerActions {
   display: flex;
@@ -31,6 +34,24 @@
   background: color-mix(in srgb, var(--bg-card) 88%, transparent);
   box-shadow: 0 8px 26px rgb(15 31 24 / 7%);
   backdrop-filter: blur(18px);
+}
+
+.headerTop {
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brandGroup {
+  min-width: 0;
+  flex: 0 1 auto;
+  gap: 8px;
+}
+
+.headerNavigation {
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
 .brand {
@@ -323,7 +344,7 @@
   object-fit: cover;
 }
 
-.localPreview .video {
+.localPreview[data-camera-facing="user"] .video {
   transform: scaleX(-1);
 }
 
@@ -450,20 +471,20 @@
   font-weight: 800;
 }
 
-.connectionBadge {
-  padding: 5px 9px;
-  border: 1px solid rgb(245 240 230 / 22%);
-  border-radius: 999px;
-  background: rgb(10 25 21 / 64%);
-  font-size: 10px;
-  backdrop-filter: blur(10px);
-}
-
 .watermark {
   display: flex;
+  align-items: center;
+  gap: 5px;
   color: rgb(245 240 230 / 20%);
   opacity: 0.72;
   pointer-events: none;
+}
+
+.watermarkName {
+  color: rgb(245 240 230 / 78%);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .remoteBottomRail {
@@ -574,6 +595,12 @@
   background: transparent;
   color: var(--wanas-ivory);
   cursor: pointer;
+}
+
+.mobileQuickControls,
+.mobileEndCallButton,
+.chatRemoteVolumeButton {
+  display: none;
 }
 
 .volumeButton:hover {
@@ -1050,6 +1077,23 @@
   margin-inline-end: auto;
 }
 
+.chatPeerIdentity {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+
+.chatPeerName {
+  max-width: 100px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chatStatus {
   display: inline-flex;
   align-items: center;
@@ -1057,6 +1101,22 @@
   color: var(--text-muted);
   font-size: 10px;
   white-space: nowrap;
+}
+
+.chatStatusConnected {
+  display: none;
+}
+
+.chatRemoteVolumeButton {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
 .chatMessages {
@@ -1661,10 +1721,25 @@
   }
 
   .header {
-    min-height: 46px;
-    gap: 5px;
-    padding: 4px 6px;
+    min-height: 44px;
+    gap: 0;
+    padding: 4px 7px;
     border-radius: 14px;
+  }
+
+  .headerTop {
+    width: 100%;
+    min-height: 34px;
+    flex: 1 1 auto;
+    gap: 8px;
+  }
+
+  .brandGroup {
+    gap: 6px;
+  }
+
+  .headerNavigation {
+    gap: 5px;
   }
 
   .brand {
@@ -1672,8 +1747,8 @@
   }
 
   .brandIcon {
-    width: 34px;
-    height: 34px;
+    width: 31px;
+    height: 31px;
     border-radius: 10px;
   }
 
@@ -1686,36 +1761,24 @@
   }
 
   .headerActions {
-    gap: 4px;
+    display: none;
   }
 
-  .readyBadge,
-  .callTimer,
-  .fakeCameraBadge,
-  .peerIdentityBadge,
   .onlineNowBadge {
-    min-height: 29px;
+    min-height: 31px;
     gap: 5px;
-    padding-inline: 7px;
+    padding-inline: 8px;
     font-size: 9px;
+    white-space: nowrap;
   }
 
-  .onlineNowBadge {
-    gap: 4px;
-    padding-inline: 6px;
+  .onlineNowLabel {
+    display: none;
   }
 
   .onlineNowBadge svg {
     width: 12px;
     height: 12px;
-  }
-
-  .peerIdentityBadge {
-    max-width: clamp(72px, 24vw, 130px);
-  }
-
-  .fakeCameraBadge {
-    display: none;
   }
 
   .header :global(.wanas-theme-toggle) {
@@ -1730,9 +1793,10 @@
   }
 
   .exitButton {
-    width: 34px;
-    min-width: 34px;
-    min-height: 34px;
+    width: 31px;
+    min-width: 31px;
+    min-height: 31px;
+    gap: 0;
     padding: 0;
   }
 
@@ -1743,20 +1807,13 @@
   .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1.12fr) minmax(92px, 0.88fr);
+    grid-template-rows: minmax(0, 1.45fr) minmax(116px, 0.55fr);
     gap: 7px;
     overflow: hidden;
   }
 
   .page[dir="rtl"] .workspace {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .page[data-status="idle"] .workspace {
-    grid-template-rows:
-      minmax(0, 1.1fr)
-      minmax(0, 0.92fr)
-      minmax(92px, 0.88fr);
   }
 
   .remoteCard {
@@ -1774,19 +1831,12 @@
     grid-column: 1;
   }
 
-  .page[data-status="idle"] .chatCard {
-    grid-row: 3;
-  }
-
   .remotePreview {
     padding: 43px 12px 60px;
   }
 
   .remoteTopline {
-    top: 9px;
-    right: 10px;
-    left: 10px;
-    font-size: 10px;
+    display: none;
   }
 
   .remotePeerName {
@@ -1797,11 +1847,6 @@
   .remotePeerCountry {
     max-width: min(130px, 29vw);
     font-size: 8px;
-  }
-
-  .connectionBadge {
-    padding: 4px 7px;
-    font-size: 9px;
   }
 
   .remoteBottomRail {
@@ -1843,31 +1888,15 @@
     position: absolute;
     z-index: 7;
     top: 10px;
-    right: 10px;
+    inset-inline-end: 10px;
     grid-column: auto;
     grid-row: auto;
-    width: clamp(106px, 31vw, 148px);
-    height: clamp(92px, 23dvh, 132px);
+    width: clamp(96px, 26vw, 128px);
+    height: clamp(84px, 19dvh, 112px);
     min-height: 0;
     border: 2px solid rgb(245 240 230 / 72%);
     border-radius: 15px;
     box-shadow: 0 8px 22px rgb(0 0 0 / 28%);
-  }
-
-  .page[data-status="idle"] .localCard {
-    position: relative;
-    z-index: auto;
-    top: auto;
-    right: auto;
-    bottom: auto;
-    left: auto;
-    grid-column: 1;
-    grid-row: 2;
-    width: auto;
-    height: auto;
-    min-height: 0;
-    border: 1px solid rgb(226 197 141 / 68%);
-    border-radius: 16px;
   }
 
   .localPreview {
@@ -1877,17 +1906,10 @@
 
   .localLabel {
     top: auto;
-    right: 5px;
+    inset-inline-end: 5px;
     bottom: 5px;
-    left: auto;
     padding: 4px 7px;
     font-size: 9px;
-  }
-
-  .page[data-status="idle"] .localLabel {
-    top: 5px;
-    right: 6px;
-    bottom: auto;
   }
 
   .localCard .cameraPlaceholder {
@@ -1908,6 +1930,36 @@
 
   .deviceControls {
     display: none;
+  }
+
+  .mobileQuickControls {
+    position: absolute;
+    z-index: 6;
+    bottom: 4px;
+    inset-inline-start: 4px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid rgb(245 240 230 / 22%);
+    border-radius: 10px;
+    background: rgb(10 25 21 / 82%);
+    direction: ltr;
+    backdrop-filter: blur(8px);
+  }
+
+  .mobileQuickControls .deviceButton,
+  .mobileQuickControls .deviceOff {
+    width: 27px;
+    min-width: 27px;
+    min-height: 27px;
+    padding: 0;
+    border-radius: 7px;
+  }
+
+  .mobileQuickControls svg {
+    width: 15px;
+    height: 15px;
   }
 
   .instructionCard {
@@ -1975,7 +2027,7 @@
 
   .chatHeading {
     min-height: 28px;
-    gap: 7px;
+    gap: 5px;
     padding-bottom: 5px;
   }
 
@@ -1986,11 +2038,31 @@
   }
 
   .chatHeading h2 {
-    font-size: 11px;
+    margin-inline-end: 0;
+    font-size: 10px;
   }
 
   .chatStatus {
+    gap: 4px;
+    font-size: 8px;
+  }
+
+  .chatStatusConnected {
+    display: inline-flex;
+  }
+
+  .chatPeerIdentity {
+    flex: 0 1 auto;
+    gap: 3px;
+  }
+
+  .chatPeerName {
+    max-width: 70px;
     font-size: 9px;
+  }
+
+  .chatRemoteVolumeButton {
+    display: grid;
   }
 
   .chatMessages {
@@ -2003,17 +2075,58 @@
   }
 
   .actionBar {
-    min-height: 99px;
-    grid-template-columns: minmax(104px, 0.72fr) minmax(0, 1.28fr);
-    grid-template-rows: 38px 46px;
+    min-height: 96px;
+    grid-template-columns: minmax(0, 0.72fr) 40px minmax(0, 1.28fr);
+    grid-template-rows: 34px 46px;
     gap: 6px;
     padding: 7px;
     border-radius: 15px;
   }
 
+  .actionBar[data-status="idle"],
+  .actionBar[data-status="requesting"],
+  .actionBar[data-status="ending"] {
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
+  }
+
   .primaryControls {
     grid-column: 1;
     grid-row: 2;
+  }
+
+  .mobileEndCallButton {
+    display: grid;
+    min-width: 40px;
+    min-height: 42px;
+    grid-column: 2;
+    grid-row: 2;
+    padding: 0;
+  }
+
+  .actionBar[data-status="idle"] .mobileEndCallButton,
+  .actionBar[data-status="requesting"] .mobileEndCallButton,
+  .actionBar[data-status="ending"] .mobileEndCallButton {
+    display: none;
+  }
+
+  .actionBar[data-status="idle"] .chatComposer,
+  .actionBar[data-status="requesting"] .chatComposer,
+  .actionBar[data-status="ending"] .chatComposer {
+    grid-column: 2;
+  }
+
+  .page[data-status="idle"] .instructionCard {
+    width: min(460px, calc(100% - 24px));
+    gap: 8px;
+    padding: 11px;
+    border: 1px solid rgb(226 197 141 / 48%);
+    border-radius: 14px;
+    background: rgb(8 20 17 / 88%);
+    box-shadow: 0 10px 24px rgb(0 0 0 / 24%);
+  }
+
+  .page[data-status="idle"] .remotePreview {
+    padding: 12px 8px 48px;
   }
 
   .smartActions {
@@ -2047,7 +2160,7 @@
   }
 
   .chatComposer {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 2;
     gap: 5px;
   }
@@ -2104,10 +2217,6 @@
     font-size: 11px;
   }
 
-  .callTimer {
-    display: none;
-  }
-
   .peerIdentityBadge {
     max-width: 90px;
   }
@@ -2127,6 +2236,18 @@
   }
 
   .chatComposer button span {
+    display: none;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .escapeHint {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .escapeHint {
     display: none;
   }
 }
@@ -2159,7 +2280,7 @@
 
   .page[data-status="idle"] .instructionCard {
     gap: 4px;
-    padding-block: 22px 5px;
+    padding-block: 10px 6px;
   }
 
   .actionBar {

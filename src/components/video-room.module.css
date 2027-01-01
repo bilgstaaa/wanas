@@ -1,6 +1,6 @@
 .page {
   display: flex;
-  width: min(1600px, 100%);
+  width: 100%;
   height: 100vh;
   height: 100dvh;
   min-height: 0;
@@ -57,9 +57,9 @@
 .brand {
   min-width: 0;
   gap: 0;
-  padding: 2px 5px;
+  padding: 0;
   border-radius: 11px;
-  background: rgb(245 240 230 / 90%);
+  color: var(--text-emphasis);
 }
 
 .chatIcon {
@@ -74,10 +74,12 @@
 
 .brandLogo {
   display: block;
-  width: auto;
-  height: 38px;
-  max-width: min(218px, 48vw);
-  object-fit: contain;
+  width: 190px;
+  height: 40px;
+  max-width: min(190px, 48vw);
+  flex: 0 1 auto;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .chatHeading h2 {
@@ -250,7 +252,7 @@
   min-height: 0;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 1.16fr) minmax(300px, 0.84fr);
-  grid-template-rows: minmax(0, 1.28fr) minmax(170px, 0.72fr);
+  grid-template-rows: minmax(0, 1.08fr) minmax(150px, 0.72fr);
   gap: 13px;
   overflow: hidden;
 }
@@ -273,7 +275,7 @@
 .remoteCard {
   position: relative;
   grid-column: 1;
-  grid-row: 1 / -1;
+  grid-row: 1;
   border-color: rgb(226 197 141 / 28%);
 }
 
@@ -307,7 +309,7 @@
   object-fit: cover;
 }
 
-.localPreview[data-camera-facing="user"] .video {
+.localPreview .video {
   transform: scaleX(-1);
 }
 
@@ -434,21 +436,6 @@
   font-weight: 800;
 }
 
-.watermark {
-  display: flex;
-  align-items: center;
-  padding: 4px 7px;
-  border-radius: 9px;
-  background: rgb(245 240 230 / 90%);
-  pointer-events: none;
-}
-
-.watermarkLogo {
-  display: block;
-  width: auto;
-  height: 24px;
-}
-
 .remoteBottomRail {
   position: absolute;
   z-index: 5;
@@ -544,6 +531,7 @@
   background: rgb(10 25 21 / 78%);
   color: var(--wanas-ivory);
   justify-self: center;
+  grid-column: 2;
 }
 
 .volumeButton {
@@ -618,6 +606,7 @@
   background: rgb(59 26 23 / 76%);
   color: #fff7f4;
   justify-self: end;
+  grid-column: 3;
   backdrop-filter: blur(12px);
 }
 
@@ -979,7 +968,7 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  grid-column: 2;
+  grid-column: 1 / -1;
   grid-row: 2;
   overflow: hidden;
   padding: 12px 14px;
@@ -1003,7 +992,11 @@
 }
 
 .page[dir="rtl"] .remoteCard {
-  grid-row: 1 / -1;
+  grid-row: 1;
+}
+
+.page[dir="rtl"] .chatCard {
+  grid-column: 1 / -1;
 }
 
 .page[dir="rtl"] .reportButton {
@@ -1163,6 +1156,8 @@
   min-height: 42px;
   grid-column: 2;
   grid-row: 1;
+  padding-inline: 12px;
+  white-space: nowrap;
 }
 
 .chatComposer {
@@ -1722,8 +1717,9 @@
   }
 
   .brandLogo {
-    height: 32px;
-    max-width: min(174px, 48vw);
+    width: 164px;
+    height: 35px;
+    max-width: min(164px, 48vw);
   }
 
   .headerActions {
@@ -1825,16 +1821,6 @@
     pointer-events: none;
   }
 
-  .watermark {
-    position: absolute;
-    bottom: 8px;
-    left: 9px;
-  }
-
-  .watermarkLogo {
-    height: 21px;
-  }
-
   .remoteAudioControl {
     display: none;
   }
@@ -1900,25 +1886,22 @@
   .mobileQuickControls {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 5px;
-    padding: 5px 0 1px;
+    gap: 3px;
     direction: ltr;
-    border-bottom: 1px solid var(--border-color);
   }
 
   .mobileQuickControls .deviceButton,
   .mobileQuickControls .deviceOff {
-    width: 32px;
-    min-width: 32px;
-    min-height: 30px;
+    width: 28px;
+    min-width: 28px;
+    min-height: 28px;
     padding: 0;
-    border-radius: 9px;
+    border-radius: 8px;
   }
 
   .mobileQuickControls svg {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
   }
 
   .instructionCard {
@@ -2035,7 +2018,7 @@
 
   .actionBar {
     min-height: 96px;
-    grid-template-columns: minmax(0, 0.72fr) 40px minmax(0, 1.28fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
     grid-template-rows: 34px 46px;
     gap: 6px;
     padding: 7px;
@@ -2054,12 +2037,14 @@
   }
 
   .actionEndCallButton {
-    display: grid;
-    min-width: 40px;
+    display: inline-flex;
+    min-width: 0;
     min-height: 42px;
     grid-column: 2;
     grid-row: 2;
-    padding: 0;
+    gap: 4px;
+    padding-inline: 5px;
+    font-size: 9px;
   }
 
   .actionBar[data-status="idle"] .chatComposer,
@@ -2105,6 +2090,11 @@
     padding-inline: 8px;
     border-radius: 11px;
     font-size: 10px;
+  }
+
+  .actionEndCallButton {
+    min-height: 42px;
+    font-size: 9px;
   }
 
   .escapeHint {
@@ -2156,7 +2146,8 @@
   }
 
   .brandLogo {
-    max-width: 44vw;
+    width: 146px;
+    max-width: 46vw;
   }
 
   .peerIdentityBadge {
@@ -2164,7 +2155,7 @@
   }
 
   .actionBar {
-    grid-template-columns: minmax(96px, 0.7fr) minmax(0, 1.3fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
     gap: 5px;
     padding: 6px;
   }

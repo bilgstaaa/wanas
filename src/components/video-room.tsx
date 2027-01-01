@@ -15,7 +15,6 @@ import {
   PhoneOff,
   Play,
   SkipForward,
-  SwitchCamera,
   Video,
   Volume2,
   VolumeX,
@@ -219,8 +218,6 @@ const copy = {
     microphoneOff: "الميكروفون متوقف",
     cameraOn: "الكاميرا تعمل",
     cameraOff: "الكاميرا متوقفة",
-    switchCamera: "تبديل الكاميرا الأمامية والخلفية",
-    cameraSwitchFailed: "تعذر تبديل الكاميرا على هذا الجهاز.",
     chat: "الدردشة",
     toggleChat: "فتح أو إغلاق الدردشة",
     closeChat: "إغلاق الدردشة",
@@ -315,8 +312,6 @@ const copy = {
     microphoneOff: "Microphone off",
     cameraOn: "Camera on",
     cameraOff: "Camera off",
-    switchCamera: "Switch front and rear camera",
-    cameraSwitchFailed: "Could not switch cameras on this device.",
     chat: "Chat",
     toggleChat: "Open or close chat",
     closeChat: "Close chat",
@@ -411,8 +406,6 @@ const copy = {
     microphoneOff: "Microphone désactivé",
     cameraOn: "Caméra activée",
     cameraOff: "Caméra désactivée",
-    switchCamera: "Basculer entre les caméras avant et arrière",
-    cameraSwitchFailed: "Impossible de changer de caméra sur cet appareil.",
     chat: "Discussion",
     toggleChat: "Ouvrir ou fermer la discussion",
     closeChat: "Fermer la discussion",
@@ -477,10 +470,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const [draftMessage, setDraftMessage] = useState("");
   const [isMicOn, setIsMicOn] = useState(true);
   const [isCameraOn, setIsCameraOn] = useState(true);
-  const [cameraFacingMode, setCameraFacingMode] = useState<
-    "user" | "environment"
-  >("user");
-  const [cameraSwitchFailed, setCameraSwitchFailed] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [reportReason, setReportReason] = useState("harassment");
   const [reportError, setReportError] = useState("");
@@ -763,14 +752,10 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     Number(preferredCountries.length > 0);
 
   const startVideoMatch = () => {
-    setCameraFacingMode("user");
-    setCameraSwitchFailed(false);
     void call.start([], false, matchPreferences);
   };
 
   const startAudioOnlyMatch = () => {
-    setCameraFacingMode("user");
-    setCameraSwitchFailed(false);
     void call.startAudioOnly([], matchPreferences);
   };
 
@@ -914,26 +899,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     setIsCameraOn(nextState);
   };
 
-  const switchCamera = async () => {
-    const videoTrack = call.localStream
-      ?.getVideoTracks()
-      .find((track) => track.readyState === "live");
-    if (!videoTrack) return;
-
-    const nextFacingMode =
-      cameraFacingMode === "user" ? "environment" : "user";
-    try {
-      await videoTrack.applyConstraints({
-        facingMode: { exact: nextFacingMode },
-      });
-      setCameraFacingMode(nextFacingMode);
-      setCameraSwitchFailed(false);
-    } catch (error) {
-      console.warn("Could not switch the video camera", error);
-      setCameraSwitchFailed(true);
-    }
-  };
-
   const handleSendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (draftMessage.trim().length > 2000) return;
@@ -943,8 +908,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const handleSkip = () => {
     setDraftMessage("");
     setIsSessionMessagesHidden(true);
-    setCameraFacingMode("user");
-    setCameraSwitchFailed(false);
     void call.skip();
   };
 
@@ -1080,7 +1043,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     : null;
   const hasStatusNotice = Boolean(
     callError ||
-      cameraSwitchFailed ||
       call.isRetryingSignaling ||
       call.mediaNotice ||
       call.notice === "blocked" ||
@@ -1130,14 +1092,39 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               <span>{text.backHome}</span>
             </button>
             <div className={styles.brand}>
-              <Image
-                alt="WANAS Video"
+              <svg
+                aria-label="WANAS VIDEO"
                 className={styles.brandLogo}
-                height={44}
-                priority
-                src="/wanas-video-logo.svg"
-                width={218}
-              />
+                direction="ltr"
+                role="img"
+                unicodeBidi="isolate"
+                viewBox="0 0 190 40"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <title>WANAS VIDEO</title>
+                <rect x="3" y="4" width="32" height="32" rx="9" fill="#1b3d34" />
+                <path
+                  d="M12 20.5 26 14l-4.5 14-3-5.2-6.5-2.3Zm10.5-3L18.5 22"
+                  fill="none"
+                  stroke="#fff"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.8"
+                />
+                <text
+                  direction="ltr"
+                  fill="currentColor"
+                  fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif"
+                  fontSize="16"
+                  fontWeight="760"
+                  letterSpacing=".12"
+                  unicodeBidi="isolate"
+                  x="44"
+                  y="26"
+                >
+                  WANAS VIDEO
+                </text>
+              </svg>
             </div>
           </div>
           <div className={styles.headerNavigation}>
@@ -1267,11 +1254,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                       process.env.NODE_ENV === "development" && (
                         <p className={styles.notice}>{call.errorDiagnostic}</p>
                       )}
-                    {cameraSwitchFailed && (
-                      <p className={styles.notice}>
-                        {text.cameraSwitchFailed}
-                      </p>
-                    )}
                     {call.isRetryingSignaling && (
                       <p className={styles.notice}>{text.signalingRetrying}</p>
                     )}
@@ -1296,15 +1278,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                   </div>
                 )}
                 <div className={styles.remoteBottomRail}>
-                  <span className={styles.watermark} aria-hidden="true">
-                    <Image
-                      alt=""
-                      className={styles.watermarkLogo}
-                      height={44}
-                      src="/wanas-video-logo.svg"
-                      width={218}
-                    />
-                  </span>
                   <div
                     aria-hidden={isMobileLayout}
                     className={styles.remoteAudioControl}
@@ -1359,10 +1332,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
             </article>
 
             <article className={`${styles.videoCard} ${styles.localCard}`}>
-              <div
-                className={styles.localPreview}
-                data-camera-facing={cameraFacingMode}
-              >
+              <div className={styles.localPreview}>
                 {call.status === "idle" && !isMobileLayout ? (
                   instructionPanel
                 ) : call.status === "idle" ? (
@@ -1413,16 +1383,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 >
                   {isMicOn ? <Mic size={17} /> : <MicOff size={17} />}
                   <span>{isMicOn ? text.microphoneOn : text.microphoneOff}</span>
-                </button>
-                <button
-                  aria-label={text.switchCamera}
-                  className={styles.deviceButton}
-                  disabled={!hasLocalVideoTrack}
-                  onClick={() => void switchCamera()}
-                  type="button"
-                >
-                  <SwitchCamera size={17} aria-hidden="true" />
-                  <span>{text.switchCamera}</span>
                 </button>
                 {call.canStartAudioOnly && (
                   <button
@@ -1498,48 +1458,39 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 )}
               </button>
             )}
+            {isMobileLayout && hasCall && (
+              <div className={styles.mobileQuickControls}>
+                <button
+                  aria-label={`${text.camera}: ${isCameraOn ? text.cameraOn : text.cameraOff}`}
+                  aria-pressed={isCameraOn}
+                  className={isCameraOn ? styles.deviceButton : styles.deviceOff}
+                  disabled={!hasLocalVideoTrack}
+                  onClick={toggleCamera}
+                  type="button"
+                >
+                  {isCameraOn ? (
+                    <Camera size={16} aria-hidden="true" />
+                  ) : (
+                    <CameraOff size={16} aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  aria-label={`${text.microphone}: ${isMicOn ? text.microphoneOn : text.microphoneOff}`}
+                  aria-pressed={isMicOn}
+                  className={isMicOn ? styles.deviceButton : styles.deviceOff}
+                  disabled={!hasLocalAudioTrack}
+                  onClick={toggleMicrophone}
+                  type="button"
+                >
+                  {isMicOn ? (
+                    <Mic size={16} aria-hidden="true" />
+                  ) : (
+                    <MicOff size={16} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            )}
           </div>
-          {isMobileLayout && hasCall && (
-            <div className={styles.mobileQuickControls}>
-              <button
-                aria-label={`${text.camera}: ${isCameraOn ? text.cameraOn : text.cameraOff}`}
-                aria-pressed={isCameraOn}
-                className={isCameraOn ? styles.deviceButton : styles.deviceOff}
-                disabled={!hasLocalVideoTrack}
-                onClick={toggleCamera}
-                type="button"
-              >
-                {isCameraOn ? (
-                  <Camera size={16} aria-hidden="true" />
-                ) : (
-                  <CameraOff size={16} aria-hidden="true" />
-                )}
-              </button>
-              <button
-                aria-label={`${text.microphone}: ${isMicOn ? text.microphoneOn : text.microphoneOff}`}
-                aria-pressed={isMicOn}
-                className={isMicOn ? styles.deviceButton : styles.deviceOff}
-                disabled={!hasLocalAudioTrack}
-                onClick={toggleMicrophone}
-                type="button"
-              >
-                {isMicOn ? (
-                  <Mic size={16} aria-hidden="true" />
-                ) : (
-                  <MicOff size={16} aria-hidden="true" />
-                )}
-              </button>
-              <button
-                aria-label={text.switchCamera}
-                className={styles.deviceButton}
-                disabled={!hasLocalVideoTrack}
-                onClick={() => void switchCamera()}
-                type="button"
-              >
-                <SwitchCamera size={16} aria-hidden="true" />
-              </button>
-            </div>
-          )}
           <div className={styles.chatMessages} aria-live="polite">
             {visibleMessages.length ? (
               visibleMessages.map((message) => (
@@ -1607,6 +1558,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
             type="button"
           >
             <PhoneOff size={17} aria-hidden="true" />
+            <span>{text.endCall}</span>
           </button>
         )}
         <div className={styles.smartActions}>

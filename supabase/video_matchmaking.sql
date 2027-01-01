@@ -796,3 +796,898 @@ create policy video_room_realtime_send
   );
 
 notify pgrst, 'reload schema';
+
+create table if not exists public.video_settings (
+  singleton boolean primary key default true check (singleton),
+  maintenance_enabled boolean not null default false,
+  maintenance_message text not null default 'ونَس فيديو متوقف مؤقتًا للصيانة.',
+  maintenance_eta timestamptz,
+  allow_admin_bypass boolean not null default true,
+  updated_at timestamptz not null default clock_timestamp()
+);
+
+insert into public.video_settings (singleton)
+values (true)
+on conflict (singleton) do nothing;
+
+alter table public.video_settings enable row level security;
+revoke all on public.video_settings from anon, authenticated;
+
+create table if not exists public.video_moderation_logs (
+  id bigint generated always as identity primary key,
+  admin_id uuid not null references auth.users (id) on delete restrict,
+  action text not null,
+  target_type text not null,
+  target_id text not null,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default clock_timestamp()
+);
+
+create index if not exists video_moderation_logs_created_at_idx
+  on public.video_moderation_logs (created_at desc);
+
+alter table public.video_moderation_logs enable row level security;
+revoke all on public.video_moderation_logs from anon, authenticated;
+
+create table if not exists public.video_user_bans (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  issued_by uuid not null references auth.users (id) on delete restrict,
+  reason text not null,
+  created_at timestamptz not null default clock_timestamp(),
+  expires_at timestamptz
+);
+
+alter table public.video_user_bans enable row level security;
+revoke all on public.video_user_bans from anon, authenticated;
+
+create table if not exists public.video_observer_sessions (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null,
+  user_a_id uuid not null references auth.users (id) on delete cascade,
+  user_b_id uuid not null references auth.users (id) on delete cascade,
+  requested_by uuid not null references auth.users (id) on delete restrict,
+  status text not null default 'pending'
+    check (status in ('pending', 'active', 'rejected', 'ended', 'expired')),
+  user_a_accepted boolean not null default false,
+  user_b_accepted boolean not null default false,
+  created_at timestamptz not null default clock_timestamp(),
+  expires_at timestamptz not null,
+  accepted_at timestamptz,
+  ended_at timestamptz
+);
+
+create index if not exists video_observer_sessions_room_idx
+  on public.video_observer_sessions (room_id, created_at desc);
+
+alter table public.video_observer_sessions enable row level security;
+revoke all on public.video_observer_sessions from anon, authenticated;
+
+create or replace function public.video_admin_can_view()
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select exists (
+    select 1
+    from public.admin_users as admin
+    where admin.user_id = auth.uid()
+      and admin.is_active
+      and (admin.role = 'super_admin' or admin.can_view_reports)
+  );
+$$;
+
+create or replace function public.video_admin_can_manage_settings()
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select exists (
+    select 1
+    from public.admin_users as admin
+    where admin.user_id = auth.uid()
+      and admin.is_active
+      and (admin.role = 'super_admin' or admin.can_manage_settings)
+  );
+$$;
+
+revoke all on function public.video_admin_can_view() from public, anon, authenticated;
+revoke all on function public.video_admin_can_manage_settings() from public, anon, authenticated;
+
+create or replace function public.get_public_video_maintenance()
+returns table (
+  maintenance_enabled boolean,
+  maintenance_message text,
+  maintenance_eta timestamptz
+)
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select
+    settings.maintenance_enabled
+      and not (
+        settings.allow_admin_bypass
+        and exists (
+          select 1
+          from public.admin_users as admin
+          where admin.user_id = auth.uid()
+            and admin.is_active
+            and admin.role = 'super_admin'
+        )
+      ),
+    settings.maintenance_message,
+    settings.maintenance_eta
+  from public.video_settings as settings
+  where settings.singleton;
+$$;
+
+revoke all on function public.get_public_video_maintenance()
+  from public, anon, authenticated;
+grant execute on function public.get_public_video_maintenance()
+  to anon, authenticated;
+
+create or replace function public.admin_get_video_settings()
+returns table (
+  maintenance_enabled boolean,
+  maintenance_message text,
+  maintenance_eta timestamptz,
+  allow_admin_bypass boolean,
+  updated_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+
+  return query
+    select settings.maintenance_enabled, settings.maintenance_message,
+      settings.maintenance_eta, settings.allow_admin_bypass, settings.updated_at
+    from public.video_settings as settings
+    where settings.singleton;
+end;
+$$;
+
+create or replace function public.admin_update_video_settings(
+  p_maintenance_enabled boolean,
+  p_maintenance_message text,
+  p_maintenance_eta timestamptz,
+  p_allow_admin_bypass boolean
+)
+returns table (
+  maintenance_enabled boolean,
+  maintenance_message text,
+  maintenance_eta timestamptz,
+  allow_admin_bypass boolean,
+  updated_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_admin_id uuid := auth.uid();
+  v_row public.video_settings%rowtype;
+begin
+  if not public.video_admin_can_manage_settings() then
+    raise exception using errcode = '42501', message = 'Video settings permission required.';
+  end if;
+  if p_maintenance_enabled is null
+    or p_allow_admin_bypass is null
+    or p_maintenance_message is null
+    or char_length(p_maintenance_message) > 2000
+  then
+    raise exception using errcode = '22023', message = 'Invalid video maintenance settings.';
+  end if;
+
+  update public.video_settings as settings
+  set maintenance_enabled = p_maintenance_enabled,
+      maintenance_message = btrim(p_maintenance_message),
+      maintenance_eta = p_maintenance_eta,
+      allow_admin_bypass = p_allow_admin_bypass,
+      updated_at = clock_timestamp()
+  where settings.singleton
+  returning settings.* into v_row;
+
+  insert into public.video_moderation_logs
+    (admin_id, action, target_type, target_id, details)
+  values (
+    v_admin_id,
+    'video_maintenance_updated',
+    'video_settings',
+    'singleton',
+    jsonb_build_object(
+      'maintenance_enabled', v_row.maintenance_enabled,
+      'maintenance_eta', v_row.maintenance_eta,
+      'allow_admin_bypass', v_row.allow_admin_bypass
+    )
+  );
+
+  return query select v_row.maintenance_enabled, v_row.maintenance_message,
+    v_row.maintenance_eta, v_row.allow_admin_bypass, v_row.updated_at;
+end;
+$$;
+
+revoke all on function public.admin_get_video_settings()
+  from public, anon, authenticated;
+grant execute on function public.admin_get_video_settings() to authenticated;
+revoke all on function public.admin_update_video_settings(boolean, text, timestamptz, boolean)
+  from public, anon, authenticated;
+grant execute on function public.admin_update_video_settings(boolean, text, timestamptz, boolean)
+  to authenticated;
+
+create or replace function public.admin_list_active_video_rooms()
+returns table (
+  room_id uuid,
+  session_a_id uuid,
+  session_b_id uuid,
+  user_a_id uuid,
+  user_b_id uuid,
+  started_at timestamptz,
+  user_a_connected boolean,
+  user_b_connected boolean
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+
+  return query
+    select a.room_id, a.session_id, b.session_id, a.user_id, b.user_id,
+      least(a.queued_at, b.queued_at),
+      a.last_seen_at > clock_timestamp() - interval '45 seconds',
+      b.last_seen_at > clock_timestamp() - interval '45 seconds'
+    from public.video_matchmaking_queue as a
+    join public.video_matchmaking_queue as b
+      on b.room_id = a.room_id
+      and b.session_id = a.peer_session_id
+      and b.peer_session_id = a.session_id
+      and b.user_id = a.peer_user_id
+      and b.peer_user_id = a.user_id
+    where a.status = 'matched'
+      and b.status = 'matched'
+      and a.expires_at > clock_timestamp()
+      and b.expires_at > clock_timestamp()
+      and a.session_id::text < b.session_id::text
+    order by a.queued_at;
+end;
+$$;
+
+revoke all on function public.admin_list_active_video_rooms()
+  from public, anon, authenticated;
+grant execute on function public.admin_list_active_video_rooms() to authenticated;
+
+create or replace function public.admin_list_video_reports(p_status text default null)
+returns table (
+  id uuid,
+  video_room_id uuid,
+  reporter_id uuid,
+  reported_user_id uuid,
+  reason text,
+  evidence text[],
+  status text,
+  created_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+  if p_status is not null
+    and p_status not in ('pending', 'reviewed', 'dismissed')
+  then
+    raise exception using errcode = '22023', message = 'Invalid video report status.';
+  end if;
+
+  return query
+    select report.id, report.video_room_id, report.reporter_id,
+      report.reported_user_id, report.reason, report.evidence,
+      report.status, report.created_at
+    from public.reports as report
+    where report.video_room_id is not null
+      and (p_status is null or report.status = p_status)
+    order by report.created_at desc
+    limit 500;
+end;
+$$;
+
+create or replace function public.admin_set_video_report_status(
+  p_report_id uuid,
+  p_status text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_changed integer;
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+  if p_status is null or p_status not in ('pending', 'reviewed', 'dismissed') then
+    raise exception using errcode = '22023', message = 'Invalid video report status.';
+  end if;
+
+  update public.reports
+  set status = p_status
+  where id = p_report_id and video_room_id is not null;
+  get diagnostics v_changed = row_count;
+  if v_changed > 0 then
+    insert into public.video_moderation_logs
+      (admin_id, action, target_type, target_id, details)
+    values (auth.uid(), 'video_report_status_updated', 'video_report',
+      p_report_id::text, jsonb_build_object('status', p_status));
+  end if;
+  return v_changed > 0;
+end;
+$$;
+
+create or replace function public.admin_moderate_video_user(
+  p_user_id uuid,
+  p_action text,
+  p_reason text default ''
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_changed integer;
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+  if p_user_id is null
+    or p_action is null
+    or p_action not in ('ban', 'unban')
+    or char_length(coalesce(p_reason, '')) > 1000
+  then
+    raise exception using errcode = '22023', message = 'Invalid video user moderation request.';
+  end if;
+
+  if p_action = 'ban' then
+    insert into public.video_user_bans (user_id, issued_by, reason)
+    values (p_user_id, auth.uid(), coalesce(nullif(btrim(p_reason), ''), 'Video safety moderation'))
+    on conflict (user_id) do update
+      set issued_by = excluded.issued_by,
+          reason = excluded.reason,
+          created_at = clock_timestamp(),
+          expires_at = null;
+    delete from public.video_matchmaking_queue as queue
+    where queue.user_id = p_user_id
+      or queue.peer_user_id = p_user_id;
+    v_changed := 1;
+  else
+    delete from public.video_user_bans
+    where user_id = p_user_id;
+    get diagnostics v_changed = row_count;
+  end if;
+
+  insert into public.video_moderation_logs
+    (admin_id, action, target_type, target_id, details)
+  values (
+    auth.uid(),
+    case when p_action = 'ban' then 'video_user_banned' else 'video_user_unbanned' end,
+    'video_user',
+    p_user_id::text,
+    jsonb_build_object('reason', coalesce(p_reason, ''))
+  );
+  return v_changed > 0;
+end;
+$$;
+
+create or replace function public.admin_list_video_bans()
+returns table (
+  user_id uuid,
+  reason text,
+  issued_by uuid,
+  created_at timestamptz,
+  expires_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+
+  return query
+    select ban.user_id, ban.reason, ban.issued_by, ban.created_at, ban.expires_at
+    from public.video_user_bans as ban
+    order by ban.created_at desc;
+end;
+$$;
+
+create or replace function public.admin_force_end_video_session(p_session_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_room_id uuid;
+  v_deleted integer;
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+  select queue.room_id into v_room_id
+  from public.video_matchmaking_queue as queue
+  where queue.session_id = p_session_id and queue.status = 'matched'
+  limit 1;
+  if v_room_id is null then return false; end if;
+
+  update public.video_observer_sessions
+  set status = 'ended', ended_at = clock_timestamp()
+  where room_id = v_room_id and status in ('pending', 'active');
+  delete from public.video_matchmaking_queue where room_id = v_room_id;
+  get diagnostics v_deleted = row_count;
+  insert into public.video_moderation_logs
+    (admin_id, action, target_type, target_id, details)
+  values (auth.uid(), 'video_session_force_ended', 'video_room',
+    v_room_id::text, jsonb_build_object('session_id', p_session_id));
+  return v_deleted > 0;
+end;
+$$;
+
+create or replace function public.admin_request_video_observation(p_room_id uuid)
+returns table (observer_session_id uuid, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_admin_id uuid := auth.uid();
+  v_a public.video_matchmaking_queue%rowtype;
+  v_b public.video_matchmaking_queue%rowtype;
+  v_observer_id uuid;
+  v_expiry timestamptz := clock_timestamp() + interval '90 seconds';
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+
+  select * into v_a from public.video_matchmaking_queue as queue
+  where queue.room_id = p_room_id and queue.status = 'matched'
+    and queue.expires_at > clock_timestamp()
+  order by queue.session_id::text
+  limit 1;
+  select * into v_b from public.video_matchmaking_queue as queue
+  where queue.room_id = p_room_id and queue.status = 'matched'
+    and queue.session_id <> v_a.session_id
+    and queue.peer_session_id = v_a.session_id
+    and queue.peer_user_id = v_a.user_id
+    and queue.expires_at > clock_timestamp()
+  limit 1;
+  if v_a.session_id is null or v_b.session_id is null
+    or v_a.peer_session_id <> v_b.session_id
+    or v_a.peer_user_id <> v_b.user_id
+  then
+    raise exception using errcode = '22023', message = 'The video room is no longer active.';
+  end if;
+
+  insert into public.video_observer_sessions (
+    room_id, user_a_id, user_b_id, requested_by, expires_at
+  )
+  values (
+    p_room_id, v_a.user_id, v_b.user_id, v_admin_id, v_expiry
+  )
+  returning id into v_observer_id;
+
+  insert into public.video_moderation_logs
+    (admin_id, action, target_type, target_id, details)
+  values (v_admin_id, 'video_observation_requested', 'video_room',
+    p_room_id::text, jsonb_build_object('observer_session_id', v_observer_id));
+
+  return query select v_observer_id, v_expiry;
+end;
+$$;
+
+drop function if exists public.video_get_pending_observer_requests(uuid);
+create function public.video_get_pending_observer_requests(p_session_id uuid)
+returns table (observer_session_id uuid, expires_at timestamptz, status text)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if not exists (
+    select 1 from public.video_matchmaking_queue as queue
+    where queue.session_id = p_session_id
+      and queue.user_id = auth.uid()
+      and queue.status = 'matched'
+      and queue.expires_at > clock_timestamp()
+  ) then
+    raise exception using errcode = '42501', message = 'An active video session is required.';
+  end if;
+
+  return query
+    select request.id, request.expires_at, request.status
+    from public.video_observer_sessions as request
+    join public.video_matchmaking_queue as queue
+      on queue.room_id = request.room_id
+      and queue.session_id = p_session_id
+      and queue.user_id in (request.user_a_id, request.user_b_id)
+      and queue.status = 'matched'
+      and queue.expires_at > clock_timestamp()
+    where request.status in ('pending', 'active')
+      and request.expires_at > now()
+      and request.room_id = queue.room_id;
+end;
+$$;
+
+create or replace function public.video_respond_to_observer_request(
+  p_observer_session_id uuid,
+  p_session_id uuid,
+  p_accept boolean
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_request public.video_observer_sessions%rowtype;
+  v_user_id uuid := auth.uid();
+  v_new_status text;
+begin
+  if p_accept is null then
+    raise exception using errcode = '22023', message = 'An observation response is required.';
+  end if;
+  select request.* into v_request
+  from public.video_observer_sessions as request
+  join public.video_matchmaking_queue as queue
+    on queue.room_id = request.room_id
+    and queue.session_id = p_session_id
+    and queue.user_id = v_user_id
+    and queue.status = 'matched'
+    and queue.expires_at > now()
+  where request.id = p_observer_session_id
+    and request.status = 'pending'
+    and request.expires_at > now()
+    and v_user_id in (request.user_a_id, request.user_b_id)
+  for update of request;
+
+  if v_request.id is null then
+    raise exception using errcode = '42501', message = 'The observation request is no longer valid.';
+  end if;
+  if not p_accept then
+    update public.video_observer_sessions
+    set status = 'rejected', ended_at = clock_timestamp()
+    where id = p_observer_session_id;
+    insert into public.video_moderation_logs
+      (admin_id, action, target_type, target_id, details)
+    values (
+      v_request.requested_by,
+      'video_observation_declined',
+      'video_room',
+      v_request.room_id::text,
+      jsonb_build_object(
+        'observer_session_id', p_observer_session_id,
+        'participant_id', v_user_id
+      )
+    );
+    return false;
+  end if;
+
+  update public.video_observer_sessions
+  set user_a_accepted = user_a_accepted or user_a_id = v_user_id,
+      user_b_accepted = user_b_accepted or user_b_id = v_user_id
+  where id = p_observer_session_id
+  returning case
+    when user_a_accepted and user_b_accepted then 'active'
+    else 'pending'
+  end into v_new_status;
+
+  if v_new_status = 'active' then
+    update public.video_observer_sessions
+    set status = 'active', accepted_at = clock_timestamp()
+    where id = p_observer_session_id;
+    insert into public.video_moderation_logs
+      (admin_id, action, target_type, target_id, details)
+    values (
+      v_request.requested_by,
+      'video_observation_started',
+      'video_room',
+      v_request.room_id::text,
+      jsonb_build_object('observer_session_id', p_observer_session_id)
+    );
+  end if;
+  return v_new_status = 'active';
+end;
+$$;
+
+create or replace function public.admin_get_video_observation_state(
+  p_observer_session_id uuid
+)
+returns table (
+  observer_session_id uuid,
+  room_id uuid,
+  user_a_id uuid,
+  user_b_id uuid,
+  status text,
+  expires_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+
+  update public.video_observer_sessions as request
+  set status = 'expired', ended_at = clock_timestamp()
+  where request.id = p_observer_session_id
+    and request.status in ('pending', 'active')
+    and request.expires_at <= clock_timestamp();
+
+  update public.video_observer_sessions as request
+  set expires_at = clock_timestamp() + interval '5 minutes'
+  where request.id = p_observer_session_id
+    and request.status = 'active'
+    and request.expires_at > clock_timestamp();
+
+  return query
+    select request.id, request.room_id, request.user_a_id, request.user_b_id,
+      request.status, request.expires_at
+    from public.video_observer_sessions as request
+    where request.id = p_observer_session_id;
+end;
+$$;
+
+create or replace function public.admin_end_video_observation(p_observer_session_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_request public.video_observer_sessions%rowtype;
+begin
+  if not public.video_admin_can_view() then
+    raise exception using errcode = '42501', message = 'Video moderation permission required.';
+  end if;
+
+  update public.video_observer_sessions
+  set status = 'ended', ended_at = clock_timestamp()
+  where id = p_observer_session_id
+    and status in ('pending', 'active')
+  returning * into v_request;
+  if v_request.id is null then return false; end if;
+
+  insert into public.video_moderation_logs
+    (admin_id, action, target_type, target_id, details)
+  values (
+    auth.uid(), 'video_observation_ended', 'video_room',
+    v_request.room_id::text,
+    jsonb_build_object('observer_session_id', p_observer_session_id)
+  );
+  return true;
+end;
+$$;
+
+create or replace function public.video_stop_observer_session(
+  p_observer_session_id uuid,
+  p_session_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_request public.video_observer_sessions%rowtype;
+begin
+  update public.video_observer_sessions as request
+  set status = 'ended', ended_at = clock_timestamp()
+  where request.id = p_observer_session_id
+    and request.status in ('pending', 'active')
+    and exists (
+      select 1 from public.video_matchmaking_queue as queue
+      where queue.room_id = request.room_id
+        and queue.session_id = p_session_id
+        and queue.user_id = auth.uid()
+    )
+  returning * into v_request;
+  if v_request.id is not null then
+    insert into public.video_moderation_logs
+      (admin_id, action, target_type, target_id, details)
+    values (
+      v_request.requested_by,
+      'video_observation_stopped_by_participant',
+      'video_room',
+      v_request.room_id::text,
+      jsonb_build_object(
+        'observer_session_id', p_observer_session_id,
+        'participant_id', auth.uid()
+      )
+    );
+  end if;
+  return v_request.id is not null;
+end;
+$$;
+
+create or replace function public.is_video_observer_channel_member(p_topic text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select exists (
+    select 1
+    from public.video_observer_sessions as request
+    where p_topic = 'wanas:video-observer:' || request.id::text
+      and request.status in ('pending', 'active')
+      and request.expires_at > now()
+      and (
+        (
+          public.video_admin_can_view()
+          and request.status in ('pending', 'active')
+        )
+        or (
+          request.status = 'active'
+          and request.accepted_at is not null
+          and exists (
+          select 1
+          from public.video_matchmaking_queue as queue
+          where queue.room_id = request.room_id
+            and queue.user_id = auth.uid()
+            and queue.user_id in (request.user_a_id, request.user_b_id)
+            and queue.status = 'matched'
+            and queue.expires_at > now()
+          )
+        )
+      )
+  );
+$$;
+
+drop function if exists public.is_video_observer_request_signal(text, jsonb);
+create or replace function public.is_video_observer_request_signal(
+  p_topic text,
+  p_event text,
+  p_payload jsonb
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select
+    public.video_admin_can_view()
+    and p_event = 'admin_observe_request'
+    and exists (
+      select 1
+      from public.video_observer_sessions as request
+      join public.video_matchmaking_queue as queue
+        on queue.room_id = request.room_id
+        and queue.status = 'matched'
+        and queue.expires_at > now()
+      where p_topic = 'wanas:video:' || request.room_id::text
+        and request.id::text = p_payload ->> 'observer_session_id'
+        and request.status = 'pending'
+        and request.expires_at > now()
+    );
+$$;
+
+revoke all on function public.is_video_observer_channel_member(text)
+  from public, anon, authenticated;
+revoke all on function public.is_video_observer_request_signal(text, text, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.is_video_observer_channel_member(text)
+  to authenticated;
+grant execute on function public.is_video_observer_request_signal(text, text, jsonb)
+  to authenticated;
+
+create or replace function public.enforce_video_user_ban()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if new.status = 'matched' and exists (
+    select 1 from public.video_user_bans as ban
+    where ban.user_id = new.user_id
+      and (ban.expires_at is null or ban.expires_at > clock_timestamp())
+  ) then
+    raise exception using errcode = '42501', message = 'Video access is restricted for this account.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists video_user_ban_guard on public.video_matchmaking_queue;
+create trigger video_user_ban_guard
+  before insert or update of status, user_id
+  on public.video_matchmaking_queue
+  for each row execute function public.enforce_video_user_ban();
+
+revoke all on function public.admin_list_video_reports(text)
+  from public, anon, authenticated;
+grant execute on function public.admin_list_video_reports(text) to authenticated;
+revoke all on function public.admin_set_video_report_status(uuid, text)
+  from public, anon, authenticated;
+grant execute on function public.admin_set_video_report_status(uuid, text) to authenticated;
+revoke all on function public.admin_moderate_video_user(uuid, text, text)
+  from public, anon, authenticated;
+grant execute on function public.admin_moderate_video_user(uuid, text, text) to authenticated;
+revoke all on function public.admin_list_video_bans()
+  from public, anon, authenticated;
+grant execute on function public.admin_list_video_bans() to authenticated;
+revoke all on function public.admin_force_end_video_session(uuid)
+  from public, anon, authenticated;
+grant execute on function public.admin_force_end_video_session(uuid) to authenticated;
+revoke all on function public.admin_request_video_observation(uuid)
+  from public, anon, authenticated;
+grant execute on function public.admin_request_video_observation(uuid) to authenticated;
+revoke all on function public.video_get_pending_observer_requests(uuid)
+  from public, anon, authenticated;
+grant execute on function public.video_get_pending_observer_requests(uuid) to authenticated;
+revoke all on function public.video_respond_to_observer_request(uuid, uuid, boolean)
+  from public, anon, authenticated;
+grant execute on function public.video_respond_to_observer_request(uuid, uuid, boolean)
+  to authenticated;
+revoke all on function public.admin_get_video_observation_state(uuid)
+  from public, anon, authenticated;
+grant execute on function public.admin_get_video_observation_state(uuid) to authenticated;
+revoke all on function public.admin_end_video_observation(uuid)
+  from public, anon, authenticated;
+grant execute on function public.admin_end_video_observation(uuid) to authenticated;
+revoke all on function public.video_stop_observer_session(uuid, uuid)
+  from public, anon, authenticated;
+grant execute on function public.video_stop_observer_session(uuid, uuid)
+  to authenticated;
+
+drop policy if exists video_room_admin_observe_request_send on realtime.messages;
+create policy video_room_admin_observe_request_send
+  on realtime.messages for insert to authenticated
+  with check (
+    realtime.messages.extension = 'broadcast'
+    and public.is_video_observer_request_signal(
+      (select realtime.topic()),
+      realtime.messages.event,
+      realtime.messages.payload
+    )
+  );
+
+drop policy if exists video_observer_channel_receive on realtime.messages;
+create policy video_observer_channel_receive
+  on realtime.messages for select to authenticated
+  using (
+    realtime.messages.extension = 'broadcast'
+    and (select public.is_video_observer_channel_member((select realtime.topic())))
+  );
+
+drop policy if exists video_observer_channel_send on realtime.messages;
+create policy video_observer_channel_send
+  on realtime.messages for insert to authenticated
+  with check (
+    realtime.messages.extension = 'broadcast'
+    and (select public.is_video_observer_channel_member((select realtime.topic())))
+  );
+
+notify pgrst, 'reload schema';

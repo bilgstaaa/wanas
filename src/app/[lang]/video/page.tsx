@@ -1,5 +1,5 @@
 import { isLocale } from "@/lib/locale";
-import VideoRoom from "@/components/video-room";
+import VideoPageClient from "@/components/video-page-client";
 
 export default async function VideoPage({
   params,
@@ -9,5 +9,5 @@ export default async function VideoPage({
   const { lang } = await params;
   const locale = isLocale(lang) ? lang : "ar";
 
-  return <VideoRoom locale={locale} />;
+  return <VideoPageClient locale={locale} />;
 }

@@ -257,6 +257,15 @@ const copy = {
     networkError: "تعذر إنشاء اتصال فيديو مباشر بسبب الشبكة. جرّب التخطي أو أعد المحاولة.",
     expiredError: "انتهت صلاحية جلسة المطابقة. ابدأ من جديد.",
     blockedNotice: "تم إنهاء المكالمة وحظر هذا الطرف من مطابقتك مستقبلًا.",
+    observerTitle: "طلب مشرف مشاهدة الفيديو",
+    observerDescription: "موافقتك وموافقة الطرف الآخر مطلوبة. ستُشارك الصورة فقط مع المشرف، وسيظهر هذا التنبيه للطرفين. يمكنك إيقاف المشاركة في أي وقت.",
+    observerAccept: "موافقة",
+    observerDecline: "رفض",
+    observerWithdraw: "سحب الموافقة",
+    observerWaiting: "وافقت على مشاركة الفيديو. ننتظر موافقة الطرف الآخر.",
+    observerActive: "مشاركة الفيديو مع المشرف مفعّلة بموافقة الطرفين",
+    observerStop: "إيقاف المشاركة",
+    observerError: "تعذر تحديث طلب المراقبة. حاول مجددًا.",
     send: "إرسال",
     messageTooLong: "الرسالة أطول من الحد المسموح.",
   },
@@ -356,6 +365,15 @@ const copy = {
     networkError: "A direct video connection could not be established due to the network. Skip or try again.",
     expiredError: "The matchmaking session expired. Start again.",
     blockedNotice: "The call ended and this person is blocked from matching with you again.",
+    observerTitle: "Moderator video observation request",
+    observerDescription: "You and your match must both consent. Video only is shared with the moderator, and both of you will see this notice. You can stop sharing at any time.",
+    observerAccept: "Allow",
+    observerDecline: "Decline",
+    observerWithdraw: "Withdraw consent",
+    observerWaiting: "You agreed to share video. Waiting for the other person.",
+    observerActive: "Video sharing with a moderator is active with both participants’ consent",
+    observerStop: "Stop sharing",
+    observerError: "Could not update the observation request. Try again.",
     send: "Send",
     messageTooLong: "The message exceeds the allowed length.",
   },
@@ -455,6 +473,15 @@ const copy = {
     networkError: "La connexion vidéo directe a échoué à cause du réseau. Réessayez ou passez.",
     expiredError: "La session de mise en relation a expiré. Recommencez.",
     blockedNotice: "L'appel est terminé et cette personne ne pourra plus être mise en relation avec vous.",
+    observerTitle: "Demande d’observation vidéo par un modérateur",
+    observerDescription: "Votre accord et celui de votre partenaire sont nécessaires. Seule la vidéo est partagée avec le modérateur, et cet avis est visible par vous deux. Vous pouvez arrêter le partage à tout moment.",
+    observerAccept: "Autoriser",
+    observerDecline: "Refuser",
+    observerWithdraw: "Retirer mon accord",
+    observerWaiting: "Vous avez accepté le partage vidéo. En attente de l’autre personne.",
+    observerActive: "Le partage vidéo avec un modérateur est actif avec l’accord des deux personnes",
+    observerStop: "Arrêter le partage",
+    observerError: "Impossible de mettre à jour la demande d’observation. Réessayez.",
     send: "Envoyer",
     messageTooLong: "Le message dépasse la longueur autorisée.",
   },
@@ -517,6 +544,8 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const [draftLanguages, setDraftLanguages] = useState<string[]>([]);
   const [draftCountries, setDraftCountries] = useState<string[]>([]);
   const [isExiting, setIsExiting] = useState(false);
+  const [observerActionBusy, setObserverActionBusy] = useState(false);
+  const [observerError, setObserverError] = useState(false);
   const call = useVideoCall(locale);
   const hasCall = call.status === "connecting" || call.status === "connected";
   const peerCountryCode = call.remotePeerProfile?.countryCode;
@@ -537,6 +566,32 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const hasRemoteVideoTrack =
     call.remoteStream?.getVideoTracks().some((track) => track.readyState === "live") ??
     false;
+
+  const respondToObserverRequest = async (accept: boolean) => {
+    setObserverActionBusy(true);
+    setObserverError(false);
+    try {
+      await call.respondToObserverRequest(accept);
+    } catch (error) {
+      console.error("Could not respond to the video observation request", error);
+      setObserverError(true);
+    } finally {
+      setObserverActionBusy(false);
+    }
+  };
+
+  const stopObservation = async () => {
+    setObserverActionBusy(true);
+    setObserverError(false);
+    try {
+      await call.stopObservation();
+    } catch (error) {
+      console.error("Could not stop the video observation", error);
+      setObserverError(true);
+    } finally {
+      setObserverActionBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
@@ -1288,6 +1343,66 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
           )}
         </div>
       </header>
+
+      {call.observerInvite && (
+        <section
+          aria-labelledby="video-observer-title"
+          className={styles.observerConsent}
+          role="alertdialog"
+        >
+          <div>
+            <strong id="video-observer-title">{text.observerTitle}</strong>
+            <p>
+              {call.observerInvite.accepted
+                ? text.observerWaiting
+                : text.observerDescription}
+            </p>
+            {observerError && <p role="alert">{text.observerError}</p>}
+          </div>
+          {!call.observerInvite.accepted && (
+            <div className={styles.observerActions}>
+              <button
+                type="button"
+                disabled={observerActionBusy}
+                onClick={() => void respondToObserverRequest(true)}
+              >
+                {text.observerAccept}
+              </button>
+              <button
+                type="button"
+                disabled={observerActionBusy}
+                onClick={() => void respondToObserverRequest(false)}
+              >
+                {text.observerDecline}
+              </button>
+            </div>
+          )}
+          {call.observerInvite.accepted && (
+            <div className={styles.observerActions}>
+              <button
+                type="button"
+                disabled={observerActionBusy}
+                onClick={() => void respondToObserverRequest(false)}
+              >
+                {text.observerWithdraw}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      {call.isObserverActive && (
+        <div className={styles.observerActive} role="status" aria-live="polite">
+          <span>{text.observerActive}</span>
+          <button
+            type="button"
+            disabled={observerActionBusy}
+            onClick={() => void stopObservation()}
+          >
+            {text.observerStop}
+          </button>
+          {observerError && <span role="alert">{text.observerError}</span>}
+        </div>
+      )}
 
       <div className={styles.workspace}>
         <section className={styles.mainColumn} aria-label={text.title}>

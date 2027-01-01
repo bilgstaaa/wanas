@@ -34,6 +34,7 @@ import {
   Trash2,
   UserRound,
   Users,
+  Video as VideoIcon,
   Volume2,
   VolumeX,
   X,
@@ -61,6 +62,7 @@ import {
   type DashboardTone,
 } from "@/lib/dashboard-audio";
 import ThemeToggle from "@/components/theme-toggle";
+import VideoDashboard from "./video-dashboard";
 import styles from "./dashboard.module.css";
 
 type AdminUser = Database["public"]["Tables"]["admin_users"]["Row"];
@@ -127,6 +129,7 @@ type DashboardTab =
   | "activity"
   | "visitors"
   | "reports"
+  | "video"
   | "chats"
   | "wanasTree"
   | "bans";
@@ -1088,6 +1091,9 @@ export default function DashboardClient() {
         : []),
       ...(canViewReports
         ? [{ id: "reports" as const, label: translateDashboard("الشكاوى والإبلاغات"), icon: Flag }]
+        : []),
+      ...(canViewReports
+        ? [{ id: "video" as const, label: translateDashboard("ونَس فيديو"), icon: VideoIcon }]
         : []),
       ...(canBanIps
         ? [{ id: "bans" as const, label: translateDashboard("حظر IP"), icon: Ban }]
@@ -4162,6 +4168,10 @@ export default function DashboardClient() {
               )}
             </span>
           </div>
+        )}
+
+        {activeTab === "video" && canViewReports && (
+          <VideoDashboard canManageSettings={canManageSettings} />
         )}
 
         {(activeTab === "overview" || activeTab === "system_settings") && (

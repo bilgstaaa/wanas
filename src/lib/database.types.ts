@@ -396,6 +396,90 @@ export type Database = {
           created_at?: string;
         }
       >;
+      video_settings: TableDefinition<
+        {
+          singleton: boolean;
+          maintenance_enabled: boolean;
+          maintenance_message: string;
+          maintenance_eta: string | null;
+          allow_admin_bypass: boolean;
+          updated_at: string;
+        },
+        {
+          singleton?: boolean;
+          maintenance_enabled?: boolean;
+          maintenance_message?: string;
+          maintenance_eta?: string | null;
+          allow_admin_bypass?: boolean;
+          updated_at?: string;
+        }
+      >;
+      video_moderation_logs: TableDefinition<
+        {
+          id: number;
+          admin_id: string;
+          action: string;
+          target_type: string;
+          target_id: string;
+          details: Record<string, unknown>;
+          created_at: string;
+        },
+        {
+          id?: number;
+          admin_id: string;
+          action: string;
+          target_type: string;
+          target_id: string;
+          details?: Record<string, unknown>;
+          created_at?: string;
+        }
+      >;
+      video_user_bans: TableDefinition<
+        {
+          user_id: string;
+          issued_by: string;
+          reason: string;
+          created_at: string;
+          expires_at: string | null;
+        },
+        {
+          user_id: string;
+          issued_by: string;
+          reason: string;
+          created_at?: string;
+          expires_at?: string | null;
+        }
+      >;
+      video_observer_sessions: TableDefinition<
+        {
+          id: string;
+          room_id: string;
+          user_a_id: string;
+          user_b_id: string;
+          requested_by: string;
+          status: "pending" | "active" | "rejected" | "ended" | "expired";
+          user_a_accepted: boolean;
+          user_b_accepted: boolean;
+          created_at: string;
+          expires_at: string;
+          accepted_at: string | null;
+          ended_at: string | null;
+        },
+        {
+          id?: string;
+          room_id: string;
+          user_a_id: string;
+          user_b_id: string;
+          requested_by: string;
+          status?: "pending" | "active" | "rejected" | "ended" | "expired";
+          user_a_accepted?: boolean;
+          user_b_accepted?: boolean;
+          created_at?: string;
+          expires_at: string;
+          accepted_at?: string | null;
+          ended_at?: string | null;
+        }
+      >;
     };
     Views: Record<string, never>;
     Functions: {
@@ -476,6 +560,126 @@ export type Database = {
           peer_session_id: string | null;
           peer_user_id: string | null;
         }[];
+      };
+      get_public_video_maintenance: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          maintenance_enabled: boolean;
+          maintenance_message: string;
+          maintenance_eta: string | null;
+        }[];
+      };
+      admin_get_video_settings: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          maintenance_enabled: boolean;
+          maintenance_message: string;
+          maintenance_eta: string | null;
+          allow_admin_bypass: boolean;
+          updated_at: string;
+        }[];
+      };
+      admin_update_video_settings: {
+        Args: {
+          p_maintenance_enabled: boolean;
+          p_maintenance_message: string;
+          p_maintenance_eta: string | null;
+          p_allow_admin_bypass: boolean;
+        };
+        Returns: {
+          maintenance_enabled: boolean;
+          maintenance_message: string;
+          maintenance_eta: string | null;
+          allow_admin_bypass: boolean;
+          updated_at: string;
+        }[];
+      };
+      admin_list_active_video_rooms: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          room_id: string;
+          session_a_id: string;
+          session_b_id: string;
+          user_a_id: string;
+          user_b_id: string;
+          started_at: string;
+          user_a_connected: boolean;
+          user_b_connected: boolean;
+        }[];
+      };
+      admin_list_video_reports: {
+        Args: { p_status?: string | null };
+        Returns: {
+          id: string;
+          video_room_id: string;
+          reporter_id: string;
+          reported_user_id: string;
+          reason: string;
+          evidence: string[];
+          status: string;
+          created_at: string;
+        }[];
+      };
+      admin_set_video_report_status: {
+        Args: { p_report_id: string; p_status: string };
+        Returns: boolean;
+      };
+      admin_moderate_video_user: {
+        Args: { p_user_id: string; p_action: string; p_reason?: string };
+        Returns: boolean;
+      };
+      admin_list_video_bans: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          user_id: string;
+          reason: string;
+          issued_by: string;
+          created_at: string;
+          expires_at: string | null;
+        }[];
+      };
+      admin_force_end_video_session: {
+        Args: { p_session_id: string };
+        Returns: boolean;
+      };
+      admin_request_video_observation: {
+        Args: { p_room_id: string };
+        Returns: { observer_session_id: string; expires_at: string }[];
+      };
+      video_get_pending_observer_requests: {
+        Args: { p_session_id: string };
+        Returns: {
+          observer_session_id: string;
+          expires_at: string;
+          status: string;
+        }[];
+      };
+      video_respond_to_observer_request: {
+        Args: {
+          p_observer_session_id: string;
+          p_session_id: string;
+          p_accept: boolean;
+        };
+        Returns: boolean;
+      };
+      admin_get_video_observation_state: {
+        Args: { p_observer_session_id: string };
+        Returns: {
+          observer_session_id: string;
+          room_id: string;
+          user_a_id: string;
+          user_b_id: string;
+          status: string;
+          expires_at: string;
+        }[];
+      };
+      admin_end_video_observation: {
+        Args: { p_observer_session_id: string };
+        Returns: boolean;
+      };
+      video_stop_observer_session: {
+        Args: { p_observer_session_id: string; p_session_id: string };
+        Returns: boolean;
       };
       cancel_video_matchmaking: {
         Args: { p_session_id: string };

@@ -526,6 +526,8 @@ export default function useVideoCall(locale: Locale) {
   const statusRef = useRef<CallStatus>("idle");
   const mountedRef = useRef(false);
   const operationRef = useRef(false);
+  const isLeavingRef = useRef(false);
+  const matchPollingTimerRef = useRef<number | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const userIdRef = useRef<string | null>(null);
   const clientRef = useRef<ReturnType<typeof getSupabaseClient> | null>(null);
@@ -729,6 +731,7 @@ export default function useVideoCall(locale: Locale) {
       const client = clientRef.current;
       const userId = userIdRef.current;
       if (
+        isLeavingRef.current ||
         row.status !== "matched" ||
         !row.room_id ||
         !row.peer_session_id ||
@@ -756,6 +759,7 @@ export default function useVideoCall(locale: Locale) {
       await syncRealtimeAuth(client, userId);
       if (
         !mountedRef.current ||
+        isLeavingRef.current ||
         matchRef.current?.roomId !== activeMatch.roomId
       ) {
         return;
@@ -903,6 +907,7 @@ export default function useVideoCall(locale: Locale) {
       };
 
       const onConnectionFailure = (error: CallError = "network") => {
+        if (isLeavingRef.current) return;
         void terminate({
           notifyPeer: true,
           cancelQueue: true,
@@ -944,7 +949,9 @@ export default function useVideoCall(locale: Locale) {
       };
 
       const isActiveMatch = () =>
-        mountedRef.current && matchRef.current?.roomId === activeMatch.roomId;
+        mountedRef.current &&
+        !isLeavingRef.current &&
+        matchRef.current?.roomId === activeMatch.roomId;
       let subscribeToSignalingChannel: () => void = () => {};
       let isPublishingReady = false;
 
@@ -1190,7 +1197,13 @@ export default function useVideoCall(locale: Locale) {
       audioOnly = false,
       preferences: VideoMatchPreferences = preferencesRef.current,
     ) => {
-      if (operationRef.current || statusRef.current !== "idle") return;
+      if (
+        isLeavingRef.current ||
+        operationRef.current ||
+        statusRef.current !== "idle"
+      ) {
+        return;
+      }
       operationRef.current = true;
       interestsRef.current = interests;
       preferencesRef.current = preferences;
@@ -1231,12 +1244,13 @@ export default function useVideoCall(locale: Locale) {
         try {
           devices = await mediaDevices.enumerateDevices();
         } catch (deviceError) {
+          if (isLeavingRef.current) return;
           console.warn("Could not inspect available media devices", deviceError);
           setError("device-check");
           updateStatus("idle");
           return;
         }
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || isLeavingRef.current) return;
 
         const hasCamera = devices.some(
           (device) => device.kind === "videoinput",
@@ -1265,6 +1279,7 @@ export default function useVideoCall(locale: Locale) {
               video: false,
             });
           } catch (mediaError) {
+            if (isLeavingRef.current) return;
             setError(
               getMediaCaptureError(mediaError, "microphone-unavailable"),
             );
@@ -1279,6 +1294,7 @@ export default function useVideoCall(locale: Locale) {
               video: true,
             });
           } catch (mediaError) {
+            if (isLeavingRef.current) return;
             setError(getMediaCaptureError(mediaError, "camera-unavailable"));
             updateStatus("idle");
             return;
@@ -1291,6 +1307,7 @@ export default function useVideoCall(locale: Locale) {
               video: true,
             });
           } catch {
+            if (isLeavingRef.current) return;
             try {
               stream = await mediaDevices.getUserMedia({
                 audio: false,
@@ -1298,6 +1315,7 @@ export default function useVideoCall(locale: Locale) {
               });
               setMediaNotice("video-only");
             } catch (videoError) {
+              if (isLeavingRef.current) return;
               const fakeCapture =
                 !hasCamera &&
                 fakeCameraEnabled &&
@@ -1325,6 +1343,10 @@ export default function useVideoCall(locale: Locale) {
           }
         }
 
+        if (isLeavingRef.current) {
+          stream?.getTracks().forEach((track) => track.stop());
+          return;
+        }
         if (!stream) {
           setError("media");
           updateStatus("idle");
@@ -1354,10 +1376,10 @@ export default function useVideoCall(locale: Locale) {
         if (!activeSession) {
           throw new Error("Supabase did not return an authenticated session.");
         }
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || isLeavingRef.current) return;
 
         const countryCode = await countryCodePromise;
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || isLeavingRef.current) return;
         countryCodeRef.current = countryCode ?? null;
         localPeerProfileRef.current = createLocalPeerProfile(
           activeSession.user,
@@ -1381,6 +1403,10 @@ export default function useVideoCall(locale: Locale) {
           },
         );
         if (matchmakingError) throw matchmakingError;
+        if (isLeavingRef.current) {
+          await cancelQueue(sessionId, activeSession.user.id);
+          return;
+        }
         if (!mountedRef.current) {
           await cancelQueue();
           return;
@@ -1398,6 +1424,7 @@ export default function useVideoCall(locale: Locale) {
           updateStatus("searching");
         }
       } catch (startError) {
+        if (isLeavingRef.current) return;
         console.error(
           "Could not start video matchmaking",
           getSupabaseErrorFields(startError),
@@ -1425,6 +1452,7 @@ export default function useVideoCall(locale: Locale) {
 
   const skip = useCallback(async () => {
     if (
+      isLeavingRef.current ||
       operationRef.current ||
       statusRef.current === "idle" ||
       statusRef.current === "ending" ||
@@ -1438,7 +1466,11 @@ export default function useVideoCall(locale: Locale) {
     await beginMatchmaking(interestsRef.current, false, preferencesRef.current);
   }, [beginMatchmaking, terminate]);
 
-  const reportAndBlock = useCallback(async (reason: string) => {
+  const submitReport = useCallback(async (
+    reason: string,
+    screenshots: string[],
+    blockUser: boolean,
+  ) => {
     const currentMatch = matchRef.current;
     const sessionId = sessionIdRef.current;
     const client = clientRef.current;
@@ -1449,7 +1481,12 @@ export default function useVideoCall(locale: Locale) {
     try {
       const { error: reportError } = await client.rpc(
         "report_video_participant",
-        { p_session_id: sessionId, p_reason: reason },
+        {
+          p_session_id: sessionId,
+          p_reason: reason,
+          p_screenshots: screenshots,
+          p_block_user: blockUser,
+        },
       );
       if (reportError) throw reportError;
     } catch (reportError) {
@@ -1457,17 +1494,77 @@ export default function useVideoCall(locale: Locale) {
       throw reportError;
     }
 
-    blockedPeersRef.current.add(currentMatch.peerSessionId);
-    await terminate({
-      notifyPeer: true,
-      cancelQueue: true,
-      notice: "blocked",
-    });
+    if (blockUser) {
+      blockedPeersRef.current.add(currentMatch.peerSessionId);
+      await terminate({
+        notifyPeer: true,
+        cancelQueue: true,
+        notice: "blocked",
+      });
+    }
   }, [terminate]);
 
   const endCall = useCallback(async () => {
     await terminate({ notifyPeer: true, cancelQueue: true });
   }, [terminate]);
+
+  const leaveRoom = useCallback(async () => {
+    if (isLeavingRef.current) return;
+    isLeavingRef.current = true;
+    operationRef.current = true;
+
+    if (matchPollingTimerRef.current !== null) {
+      window.clearInterval(matchPollingTimerRef.current);
+      matchPollingTimerRef.current = null;
+    }
+
+    const sessionId = sessionIdRef.current;
+    const userId = userIdRef.current;
+    const hasResources = Boolean(
+      statusRef.current !== "idle" ||
+        sessionId ||
+        channelRef.current ||
+        matchRef.current ||
+        peerConnectionRef.current ||
+        localStreamRef.current ||
+        remoteStreamRef.current,
+    );
+
+    if (!hasResources) {
+      operationRef.current = false;
+      return;
+    }
+
+    if (mountedRef.current) {
+      updateStatus("ending");
+    } else {
+      statusRef.current = "ending";
+    }
+
+    const notifyPeer = Boolean(matchRef.current && channelRef.current);
+    const closePromise = closeConnection(notifyPeer);
+    sessionIdRef.current = null;
+    userIdRef.current = null;
+    const cancelPromise =
+      sessionId && userId ? cancelQueue(sessionId, userId) : Promise.resolve();
+
+    try {
+      await Promise.all([closePromise, cancelPromise]);
+    } finally {
+      if (mountedRef.current) {
+        updateStatus("idle");
+        setError(null);
+        setErrorDiagnostic(null);
+        setNotice(null);
+        setMediaNotice(null);
+        setCanStartAudioOnly(false);
+        setUsingFakeCamera(false);
+      } else {
+        statusRef.current = "idle";
+      }
+      operationRef.current = false;
+    }
+  }, [cancelQueue, closeConnection, updateStatus]);
 
   const sendMessage = useCallback(
     async (rawText: string) => {
@@ -1501,7 +1598,15 @@ export default function useVideoCall(locale: Locale) {
 
   useEffect(() => {
     mountedRef.current = true;
+    isLeavingRef.current = false;
+    operationRef.current = false;
     const onPageHide = () => {
+      isLeavingRef.current = true;
+      operationRef.current = true;
+      if (matchPollingTimerRef.current !== null) {
+        window.clearInterval(matchPollingTimerRef.current);
+        matchPollingTimerRef.current = null;
+      }
       const sessionId = sessionIdRef.current;
       const userId = userIdRef.current;
       void closeConnection(true);
@@ -1514,6 +1619,8 @@ export default function useVideoCall(locale: Locale) {
 
     return () => {
       mountedRef.current = false;
+      isLeavingRef.current = true;
+      operationRef.current = true;
       window.removeEventListener("pagehide", onPageHide);
       void closeConnection(true);
       void cancelQueue();
@@ -1521,6 +1628,7 @@ export default function useVideoCall(locale: Locale) {
   }, [cancelQueue, closeConnection, updateStatus]);
 
   useEffect(() => {
+    if (isLeavingRef.current) return;
     if (status !== "searching" && status !== "connecting" && status !== "connected") {
       return;
     }
@@ -1529,7 +1637,7 @@ export default function useVideoCall(locale: Locale) {
     const pollMatchState = async () => {
       const client = clientRef.current;
       const sessionId = sessionIdRef.current;
-      if (!client || !sessionId || cancelled) return;
+      if (!client || !sessionId || cancelled || isLeavingRef.current) return;
 
       try {
         const shouldHeartbeat =
@@ -1549,7 +1657,7 @@ export default function useVideoCall(locale: Locale) {
           : await client.rpc("get_video_match_state", {
               p_session_id: sessionId,
             });
-        if (cancelled) return;
+        if (cancelled || isLeavingRef.current) return;
         if (statusRef.current === "idle" || statusRef.current === "requesting") {
           return;
         }
@@ -1600,6 +1708,7 @@ export default function useVideoCall(locale: Locale) {
           });
         }
       } catch (refreshError) {
+        if (isLeavingRef.current) return;
         console.error(
           "Could not poll video matchmaking",
           getSupabaseErrorFields(refreshError),
@@ -1616,11 +1725,15 @@ export default function useVideoCall(locale: Locale) {
     const timer = window.setInterval(() => {
       void pollMatchState();
     }, 2500);
+    matchPollingTimerRef.current = timer;
     void pollMatchState();
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      if (matchPollingTimerRef.current === timer) {
+        matchPollingTimerRef.current = null;
+      }
     };
   }, [connectToMatch, locale, status, terminate]);
 
@@ -1656,7 +1769,8 @@ export default function useVideoCall(locale: Locale) {
     startAudioOnly: beginAudioOnlyMatchmaking,
     skip,
     endCall,
-    reportAndBlock,
+    leaveRoom,
+    submitReport,
     sendMessage,
   };
 }

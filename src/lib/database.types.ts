@@ -196,6 +196,7 @@ export type Database = {
           reporter_id: string;
           reported_user_id: string;
           reason: string;
+          evidence: string[];
           status: "pending" | "reviewed" | "dismissed";
           created_at: string;
         },
@@ -206,6 +207,7 @@ export type Database = {
           reporter_id: string;
           reported_user_id: string;
           reason: string;
+          evidence?: string[];
           status?: "pending" | "reviewed" | "dismissed";
           created_at?: string;
         }
@@ -457,7 +459,12 @@ export type Database = {
         }[];
       };
       report_video_participant: {
-        Args: { p_session_id: string; p_reason: string };
+        Args: {
+          p_session_id: string;
+          p_reason: string;
+          p_screenshots: string[];
+          p_block_user: boolean;
+        };
         Returns: string;
       };
       get_video_match_state: {

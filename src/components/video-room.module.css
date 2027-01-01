@@ -125,9 +125,44 @@
   transform: translateY(-1px);
 }
 
+.exitButton:disabled {
+  cursor: wait;
+  opacity: 0.62;
+  transform: none;
+}
+
 .exitButton:focus-visible {
   outline: 2px solid var(--warning);
   outline-offset: 3px;
+}
+
+.leaveToast {
+  position: fixed;
+  z-index: 50;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 28px));
+  padding: 11px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-card) 96%, transparent);
+  box-shadow: var(--shadow-soft);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 680;
+  line-height: 1.5;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.leaveToast[data-state="entering"] {
+  animation: leaveToastIn 220ms ease-out both;
+}
+
+.leaveToast[data-state="exiting"] {
+  animation: leaveToastOut 220ms ease-in both;
 }
 
 .readyBadge,
@@ -157,7 +192,7 @@
 
 .onlineNowBadge svg {
   flex: 0 0 auto;
-  color: var(--wanas-green);
+  color: currentColor;
 }
 
 .onlineNowBadge strong {
@@ -439,19 +474,28 @@
 .remoteBottomRail {
   position: absolute;
   z-index: 5;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  display: grid;
-  min-height: 62px;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 360px) minmax(0, 1fr);
+  right: 14px;
+  bottom: 14px;
+  left: 14px;
+  display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
+  justify-content: space-between;
+  gap: 10px;
   direction: ltr;
-  border-top: 1px solid rgb(245 240 230 / 14%);
-  background: linear-gradient(0deg, rgb(8 20 17 / 82%), rgb(8 20 17 / 55%));
-  backdrop-filter: blur(14px);
+  pointer-events: none;
+}
+
+.remoteWatermark {
+  position: absolute;
+  z-index: 2;
+  top: 14px;
+  left: 14px;
+  width: 132px;
+  height: auto;
+  direction: ltr;
+  opacity: 0.18;
+  unicode-bidi: isolate;
+  pointer-events: none;
 }
 
 .previewIcon {
@@ -520,18 +564,17 @@
 
 .remoteAudioControl {
   display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: 42px;
+  width: clamp(150px, 26vw, 260px);
+  min-width: 130px;
+  min-height: 38px;
   align-items: center;
-  gap: 10px;
-  padding: 4px 11px;
-  border: 1px solid rgb(245 240 230 / 20%);
-  border-radius: 14px;
-  background: rgb(10 25 21 / 78%);
+  gap: 6px;
+  padding: 2px 6px;
+  border: 1px solid rgb(245 240 230 / 16%);
+  border-radius: 12px;
+  background: rgb(10 25 21 / 36%);
   color: var(--wanas-ivory);
-  justify-self: center;
-  grid-column: 2;
+  pointer-events: auto;
 }
 
 .volumeButton {
@@ -547,8 +590,7 @@
   cursor: pointer;
 }
 
-.mobileQuickControls,
-.chatRemoteVolumeButton {
+.mobileQuickControls {
   display: none;
 }
 
@@ -602,17 +644,16 @@
 .reportButton {
   position: static;
   min-height: 40px;
-  border-color: rgb(240 148 131 / 42%);
-  background: rgb(59 26 23 / 76%);
+  border-color: rgb(240 148 131 / 34%);
+  background: rgb(59 26 23 / 48%);
   color: #fff7f4;
-  justify-self: end;
-  grid-column: 3;
-  backdrop-filter: blur(12px);
+  flex: 0 0 auto;
+  pointer-events: auto;
 }
 
 .reportButton:hover {
   border-color: #f09483;
-  background: rgb(91 38 32 / 88%);
+  background: rgb(91 38 32 / 62%);
 }
 
 .reportDialogBackdrop {
@@ -627,13 +668,16 @@
 }
 
 .reportDialog {
-  width: min(440px, 100%);
+  width: min(560px, 100%);
+  max-height: min(90dvh, 820px);
+  overflow-y: auto;
   padding: 22px;
   border: 1px solid var(--border-color);
   border-radius: 20px;
   background: var(--bg-card);
   color: var(--text-primary);
   box-shadow: 0 24px 70px rgb(0 0 0 / 35%);
+  overscroll-behavior: contain;
 }
 
 .reportDialog h2,
@@ -658,6 +702,107 @@
   display: grid;
   gap: 9px;
   margin-top: 18px;
+}
+
+.reportPeer {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 11px;
+  background: var(--bg-surface);
+  font-size: 11px;
+}
+
+.reportPeer > span:first-child {
+  color: var(--text-muted);
+}
+
+.reportPeer strong {
+  color: var(--text-emphasis);
+}
+
+.reportPeer > span:last-child {
+  color: var(--text-secondary);
+}
+
+.reportCarousel {
+  display: grid;
+  gap: 7px;
+}
+
+.reportImageFrame {
+  position: relative;
+  width: 100%;
+  height: min(36dvh, 320px);
+  min-height: 180px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: #10251e;
+  color: var(--wanas-ivory);
+}
+
+.reportImage {
+  object-fit: contain;
+}
+
+.reportScreenshotStatus {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  color: var(--wanas-ivory);
+  font-size: 11px;
+  text-align: center;
+}
+
+.reportScreenshotNavigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.reportScreenshotNavigation button {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+}
+
+.reportScreenshotNavigation button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.reportBlockOption {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 2px;
+  color: var(--text-primary) !important;
+  cursor: pointer;
+}
+
+.reportBlockOption input {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  margin: 0;
+  accent-color: var(--wanas-green);
 }
 
 .reportDialog label {
@@ -729,110 +874,9 @@
 }
 
 .reportDialog select:focus-visible,
-.reportDialogActions button:focus-visible {
-  outline: 2px solid var(--warning);
-  outline-offset: 3px;
-}
-
-.exitDialogBackdrop {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgb(5 15 12 / 70%);
-  backdrop-filter: blur(5px);
-  animation: exitOverlayIn 180ms ease-out both;
-}
-
-.exitDialogBackdrop[data-state="closing"] {
-  animation: exitOverlayOut 160ms ease-in both;
-}
-
-.exitDialog {
-  width: min(440px, 100%);
-  padding: 23px;
-  border: 1px solid var(--border-color);
-  border-radius: 20px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  box-shadow: 0 24px 70px rgb(0 0 0 / 35%);
-  animation: exitPanelIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-.exitDialogBackdrop[data-state="closing"] .exitDialog {
-  animation: exitPanelOut 150ms ease-in both;
-}
-
-.exitDialog h2,
-.exitDialog p {
-  margin: 0;
-}
-
-.exitDialog h2 {
-  color: var(--text-emphasis);
-  font-size: 17px;
-  font-weight: 760;
-}
-
-.exitDialog > p {
-  margin-top: 10px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.exitDialog .exitError {
-  margin-top: 13px;
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border-color));
-  border-radius: 10px;
-  background: var(--surface-warning);
-  color: var(--text-primary);
-  font-size: 11px;
-}
-
-.exitDialogActions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
-}
-
-.exitDialogActions button {
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 13px;
-  border: 1px solid var(--border-color);
-  border-radius: 11px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.exitStayButton {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-}
-
-.exitConfirmButton {
-  border-color: #8d392f !important;
-  background: #8d392f;
-  color: #fff7f4;
-}
-
-.exitDialogActions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.exitDialogActions button:focus-visible {
+.reportDialogActions button:focus-visible,
+.reportScreenshotNavigation button:focus-visible,
+.reportBlockOption input:focus-visible {
   outline: 2px solid var(--warning);
   outline-offset: 3px;
 }
@@ -1053,18 +1097,6 @@
   display: none;
 }
 
-.chatRemoteVolumeButton {
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  place-items: center;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
 .chatMessages {
   display: grid;
   flex: 1 1 auto;
@@ -1119,7 +1151,7 @@
   width: 100%;
   min-height: 62px;
   flex: 0 0 auto;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -1154,14 +1186,14 @@
 
 .actionEndCallButton {
   min-height: 42px;
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   padding-inline: 12px;
   white-space: nowrap;
 }
 
 .chatComposer {
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
 }
 
@@ -1612,43 +1644,25 @@
   }
 }
 
-@keyframes exitOverlayIn {
+@keyframes leaveToastIn {
   from {
     opacity: 0;
+    transform: translate(-50%, -8px);
   }
   to {
     opacity: 1;
+    transform: translate(-50%, 0);
   }
 }
 
-@keyframes exitOverlayOut {
+@keyframes leaveToastOut {
   from {
     opacity: 1;
+    transform: translate(-50%, 0);
   }
   to {
     opacity: 0;
-  }
-}
-
-@keyframes exitPanelIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes exitPanelOut {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
+    transform: translate(-50%, -8px);
   }
 }
 
@@ -1812,27 +1826,38 @@
   }
 
   .remoteBottomRail {
-    min-height: 46px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    padding: 5px 8px;
-    border: 0;
-    background: transparent;
-    backdrop-filter: none;
-    pointer-events: none;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    gap: 6px;
+  }
+
+  .remoteWatermark {
+    top: 10px;
+    left: 10px;
+    width: 104px;
   }
 
   .remoteAudioControl {
-    display: none;
+    width: clamp(124px, 44vw, 180px);
+    min-width: 0;
+    min-height: 34px;
+    gap: 3px;
+    padding: 1px 4px;
+    border-radius: 10px;
+  }
+
+  .volumeButton {
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
   }
 
   .reportButton {
-    grid-column: 2;
-    justify-self: end;
-    min-height: 36px;
-    gap: 5px;
-    padding-inline: 9px;
-    font-size: 10px;
-    pointer-events: auto;
+    min-height: 34px;
+    gap: 4px;
+    padding-inline: 7px;
+    font-size: 9px;
   }
 
   .localCard {
@@ -2003,10 +2028,6 @@
     font-size: 9px;
   }
 
-  .chatRemoteVolumeButton {
-    display: grid;
-  }
-
   .chatMessages {
     gap: 5px;
     padding: 6px 2px 0;
@@ -2018,22 +2039,16 @@
 
   .actionBar {
     min-height: 96px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
-    grid-template-rows: 34px 46px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 34px 42px 42px;
     gap: 6px;
     padding: 7px;
     border-radius: 15px;
   }
 
-  .actionBar[data-status="idle"],
-  .actionBar[data-status="requesting"],
-  .actionBar[data-status="ending"] {
-    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
-  }
-
   .primaryControls {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
   }
 
   .actionEndCallButton {
@@ -2041,7 +2056,7 @@
     min-width: 0;
     min-height: 42px;
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 3;
     gap: 4px;
     padding-inline: 5px;
     font-size: 9px;
@@ -2050,7 +2065,14 @@
   .actionBar[data-status="idle"] .chatComposer,
   .actionBar[data-status="requesting"] .chatComposer,
   .actionBar[data-status="ending"] .chatComposer {
-    grid-column: 2;
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .actionBar[data-status="idle"] .primaryControls,
+  .actionBar[data-status="requesting"] .primaryControls,
+  .actionBar[data-status="ending"] .primaryControls {
+    grid-column: 1 / -1;
   }
 
   .page[data-status="idle"] .instructionCard {
@@ -2103,7 +2125,7 @@
   }
 
   .chatComposer {
-    grid-column: 3;
+    grid-column: 1 / -1;
     grid-row: 2;
     gap: 5px;
   }
@@ -2129,15 +2151,6 @@
     height: 15px;
   }
 
-  .exitDialog {
-    padding: 18px;
-    border-radius: 17px;
-  }
-
-  .exitDialogActions button {
-    min-height: 42px;
-    flex: 1 1 auto;
-  }
 }
 
 @media (max-width: 370px) {
@@ -2155,7 +2168,7 @@
   }
 
   .actionBar {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;
     padding: 6px;
   }

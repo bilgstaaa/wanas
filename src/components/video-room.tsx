@@ -39,6 +39,10 @@ import useVideoCall from "./use-video-call";
 import styles from "./video-room.module.css";
 
 const MOBILE_LAYOUT_QUERY = "(max-width: 700px)";
+const REPORT_SCREENSHOT_COUNT = 3;
+const REPORT_SCREENSHOT_INTERVAL_MS = 450;
+const REPORT_SCREENSHOT_MAX_WIDTH = 720;
+const REPORT_SCREENSHOT_QUALITY = 0.72;
 
 function subscribeToMobileLayout(onChange: () => void) {
   const mediaQuery = window.matchMedia(MOBILE_LAYOUT_QUERY);
@@ -171,22 +175,27 @@ const copy = {
     instructionCamera: "أبقِ الكاميرا ظاهرة منذ بداية اللقاء.",
     instructionBlock: "المخالفة قد تؤدي إلى حظرك.",
     backHome: "العودة للرئيسية",
-    exitTitle: "مغادرة غرفة الفيديو؟",
-    exitDescription: "سيؤدي الخروج الآن إلى إنهاء المكالمة أو البحث فورًا ومسح رسائل هذه الجلسة.",
-    exitConfirm: "إنهاء والخروج",
-    exitStay: "البقاء في المكالمة",
-    exitFailed: "تعذر إنهاء الاتصال الآن. أعد المحاولة.",
+    leavingCall: "جاري إنهاء المكالمة والعودة...",
+    leavingSearch: "تم إلغاء البحث، جارٍ العودة...",
+    leavingHome: "جاري العودة للرئيسية...",
     report: "إبلاغ",
     reportDisabled: "يمكنك الإبلاغ أثناء وجود لقاء نشط فقط.",
     reportDialogTitle: "إبلاغ عن الطرف الآخر",
-    reportDialogDescription: "اختر السبب. سيُحفظ البلاغ للمراجعة وسيُحظر هذا الطرف من مطابقتك مستقبلًا.",
+    reportDialogDescription: "اختر سبب الإبلاغ وحدد ما إذا كنت تريد حظر هذا الطرف.",
+    reportPeerLabel: "الطرف المُبلّغ عنه",
+    reportPrevious: "السابق",
+    reportNext: "التالي",
+    reportNoScreenshots: "تعذر التقاط لقطات من فيديو الطرف الآخر.",
+    reportPreparingScreenshots: "جارٍ التقاط اللقطات...",
+    reportImageAlt: "لقطة من فيديو الطرف الآخر",
+    reportBlockUser: "حظر هذا المستخدم ومنعه من مطابقتك مستقبلًا",
     reportReasonLabel: "سبب الإبلاغ",
     reportReasonHarassment: "تحرش أو سلوك مسيء",
     reportReasonSexual: "محتوى جنسي أو عري",
     reportReasonHate: "خطاب كراهية أو تهديد",
     reportReasonSpam: "احتيال أو رسائل مزعجة",
     reportReasonOther: "سبب آخر",
-    reportSubmit: "إرسال البلاغ وإنهاء اللقاء",
+    reportSubmit: "إرسال البلاغ",
     reportCancel: "إلغاء",
     reportFailed: "تعذر تأكيد تسجيل البلاغ، وما تزال المكالمة مفتوحة. تحقق من اتصالك ثم أعد المحاولة.",
     you: "أنت",
@@ -265,22 +274,27 @@ const copy = {
     instructionCamera: "Keep your camera visible from the start.",
     instructionBlock: "Violations may result in a ban.",
     backHome: "Back to home",
-    exitTitle: "Leave the video room?",
-    exitDescription: "Leaving now will immediately end the current call or search and clear this session's messages.",
-    exitConfirm: "End and leave",
-    exitStay: "Stay in the call",
-    exitFailed: "The connection could not be ended. Please try again.",
+    leavingCall: "Ending the call and returning...",
+    leavingSearch: "Search cancelled. Returning home...",
+    leavingHome: "Returning home...",
     report: "Report",
     reportDisabled: "You can report only during an active match.",
     reportDialogTitle: "Report your match",
-    reportDialogDescription: "Choose a reason. The report will be saved for review and this person will be blocked from matching with you again.",
+    reportDialogDescription: "Choose a reason and whether you want to block this person.",
+    reportPeerLabel: "Person being reported",
+    reportPrevious: "Previous",
+    reportNext: "Next",
+    reportNoScreenshots: "Could not capture screenshots from your match's video.",
+    reportPreparingScreenshots: "Capturing screenshots...",
+    reportImageAlt: "Screenshot of your match's video",
+    reportBlockUser: "Block this user from matching with you again",
     reportReasonLabel: "Reason for report",
     reportReasonHarassment: "Harassment or abusive behavior",
     reportReasonSexual: "Sexual content or nudity",
     reportReasonHate: "Hate speech or threats",
     reportReasonSpam: "Scam or spam",
     reportReasonOther: "Other",
-    reportSubmit: "Submit report and end match",
+    reportSubmit: "Submit report",
     reportCancel: "Cancel",
     reportFailed: "Report submission could not be confirmed, and the call is still open. Check your connection and try again.",
     you: "You",
@@ -359,22 +373,27 @@ const copy = {
     instructionCamera: "Gardez la caméra visible dès le début.",
     instructionBlock: "Toute infraction peut entraîner un bannissement.",
     backHome: "Retour à l’accueil",
-    exitTitle: "Quitter la salle vidéo ?",
-    exitDescription: "En quittant maintenant, l’appel ou la recherche en cours prendra fin et les messages de cette session seront effacés.",
-    exitConfirm: "Terminer et quitter",
-    exitStay: "Rester dans l’appel",
-    exitFailed: "La connexion n’a pas pu être terminée. Réessayez.",
+    leavingCall: "Fin de l’appel et retour...",
+    leavingSearch: "Recherche annulée. Retour...",
+    leavingHome: "Retour à l’accueil...",
     report: "Signaler",
     reportDisabled: "Vous pouvez signaler uniquement pendant une rencontre active.",
     reportDialogTitle: "Signaler votre partenaire",
-    reportDialogDescription: "Choisissez un motif. Le signalement sera enregistré pour examen et cette personne ne pourra plus être mise en relation avec vous.",
+    reportDialogDescription: "Choisissez un motif et indiquez si vous souhaitez bloquer cette personne.",
+    reportPeerLabel: "Personne signalée",
+    reportPrevious: "Précédent",
+    reportNext: "Suivant",
+    reportNoScreenshots: "Impossible de capturer des images de la vidéo de votre partenaire.",
+    reportPreparingScreenshots: "Capture des images...",
+    reportImageAlt: "Capture de la vidéo de votre partenaire",
+    reportBlockUser: "Empêcher cette personne de vous retrouver",
     reportReasonLabel: "Motif du signalement",
     reportReasonHarassment: "Harcèlement ou comportement abusif",
     reportReasonSexual: "Contenu sexuel ou nudité",
     reportReasonHate: "Discours haineux ou menaces",
     reportReasonSpam: "Arnaque ou spam",
     reportReasonOther: "Autre",
-    reportSubmit: "Envoyer et terminer la rencontre",
+    reportSubmit: "Envoyer le signalement",
     reportCancel: "Annuler",
     reportFailed: "L’enregistrement du signalement n’a pas pu être confirmé et l’appel est toujours ouvert. Vérifiez votre connexion et réessayez.",
     you: "Vous",
@@ -453,10 +472,13 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const remoteAudioContextRef = useRef<AudioContext | null>(null);
   const remoteGainRef = useRef<GainNode | null>(null);
-  const exitButtonRef = useRef<HTMLButtonElement>(null);
+  const reportCaptureRequestRef = useRef(0);
+  const reportScreenshotsRef = useRef<string[]>([]);
+  const reportCaptureTimerRef = useRef<number | null>(null);
+  const reportCaptureCancelRef = useRef<(() => void) | null>(null);
   const preferencesButtonRef = useRef<HTMLButtonElement>(null);
   const preferencesPopoverRef = useRef<HTMLElement>(null);
-  const shouldNavigateHomeRef = useRef(false);
+  const isExitingRef = useRef(false);
   const [remoteVolume, setRemoteVolume] = useState(100);
   const [isRemoteMuted, setIsRemoteMuted] = useState(false);
   const [onlineCount, setOnlineCount] = useState<number | null>(null);
@@ -472,11 +494,17 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const [isCameraOn, setIsCameraOn] = useState(true);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [reportReason, setReportReason] = useState("harassment");
+  const [reportScreenshots, setReportScreenshots] = useState<string[]>([]);
+  const [reportScreenshotIndex, setReportScreenshotIndex] = useState(0);
+  const [isCapturingReportScreenshots, setIsCapturingReportScreenshots] =
+    useState(false);
+  const [blockReportedUser, setBlockReportedUser] = useState(true);
   const [reportError, setReportError] = useState("");
   const [isReporting, setIsReporting] = useState(false);
-  const [exitDialogState, setExitDialogState] = useState<
-    "closed" | "open" | "closing"
-  >("closed");
+  const [leaveToast, setLeaveToast] = useState<{
+    message: string;
+    state: "entering" | "visible" | "exiting";
+  } | null>(null);
   const [preferencesPopupState, setPreferencesPopupState] = useState<
     "closed" | "open" | "closing"
   >("closed");
@@ -489,7 +517,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
   const [draftLanguages, setDraftLanguages] = useState<string[]>([]);
   const [draftCountries, setDraftCountries] = useState<string[]>([]);
   const [isExiting, setIsExiting] = useState(false);
-  const [exitError, setExitError] = useState("");
   const call = useVideoCall(locale);
   const hasCall = call.status === "connecting" || call.status === "connected";
   const peerCountryCode = call.remotePeerProfile?.countryCode;
@@ -501,7 +528,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     : call.status === "connected"
       ? text.anonymous
       : text.otherPerson;
-  const isRoomBusy = call.status !== "idle";
   const hasLocalVideoTrack =
     call.localStream?.getVideoTracks().some((track) => track.readyState === "live") ??
     false;
@@ -917,67 +943,149 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
     void call.endCall();
   };
 
-  const handleReport = () => {
-    if (!hasCall) return;
+  const cancelReportCaptureDelay = () => {
+    const timer = reportCaptureTimerRef.current;
+    const cancel = reportCaptureCancelRef.current;
+    reportCaptureTimerRef.current = null;
+    reportCaptureCancelRef.current = null;
+    if (timer !== null) window.clearTimeout(timer);
+    cancel?.();
+  };
+
+  const closeReportDialog = (force = false) => {
+    if (isReporting && !force) return;
+    reportCaptureRequestRef.current += 1;
+    cancelReportCaptureDelay();
+    reportScreenshotsRef.current.length = 0;
+    setIsReportDialogOpen(false);
+    setReportScreenshots([]);
+    setReportScreenshotIndex(0);
+    setIsCapturingReportScreenshots(false);
     setReportError("");
-    setIsReportDialogOpen(true);
   };
 
-  const closeExitDialog = () => {
-    if (exitDialogState !== "open" || isExiting) return;
-    setExitDialogState("closing");
-  };
-
-  const finishExit = async (closeBeforeNavigation: boolean) => {
-    if (isExiting) return;
-    setIsExiting(true);
-    setExitError("");
-    setDraftMessage("");
-    setIsSessionMessagesHidden(true);
-
-    try {
-      await call.endCall();
-      if (closeBeforeNavigation) {
-        shouldNavigateHomeRef.current = true;
-        setExitDialogState("closing");
-      } else {
-        router.replace(localizedPath(locale, "/"));
-      }
-    } catch (error) {
-      console.error("Could not end the video room before leaving", error);
-      setExitError(text.exitFailed);
-      setIsExiting(false);
-      setExitDialogState("open");
-    }
-  };
-
-  const handleExitDialogAnimationEnd = (
-    event: AnimationEvent<HTMLDivElement>,
-  ) => {
+  const handleReport = async () => {
     if (
-      event.target !== event.currentTarget ||
-      event.animationName !== "exitOverlayOut" ||
-      exitDialogState !== "closing"
+      !hasCall ||
+      isReporting ||
+      isCapturingReportScreenshots ||
+      isExitingRef.current
     ) {
       return;
     }
+    const requestId = reportCaptureRequestRef.current + 1;
+    reportCaptureRequestRef.current = requestId;
+    setReportError("");
+    setReportReason("harassment");
+    setBlockReportedUser(true);
+    reportScreenshotsRef.current.length = 0;
+    setReportScreenshots([]);
+    setReportScreenshotIndex(0);
+    setIsReportDialogOpen(true);
+    setIsCapturingReportScreenshots(true);
 
-    setExitDialogState("closed");
-    if (shouldNavigateHomeRef.current) {
-      shouldNavigateHomeRef.current = false;
-      router.replace(localizedPath(locale, "/"));
-      return;
+    for (let index = 0; index < REPORT_SCREENSHOT_COUNT; index += 1) {
+      if (reportCaptureRequestRef.current !== requestId) return;
+
+      const video = remoteVideoRef.current;
+      let screenshot: string | null = null;
+      if (
+        video &&
+        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0
+      ) {
+        let canvas: HTMLCanvasElement | null = null;
+        try {
+          const scale = Math.min(
+            1,
+            REPORT_SCREENSHOT_MAX_WIDTH / video.videoWidth,
+          );
+          canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Could not create screenshot canvas context.");
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          screenshot = canvas.toDataURL(
+            "image/jpeg",
+            REPORT_SCREENSHOT_QUALITY,
+          );
+        } catch (captureError) {
+          console.warn("Could not capture video report screenshot", captureError);
+        } finally {
+          if (canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        }
+      }
+
+      if (screenshot && reportCaptureRequestRef.current === requestId) {
+        reportScreenshotsRef.current.push(screenshot);
+        setReportScreenshots([...reportScreenshotsRef.current]);
+        screenshot = null;
+      }
+
+      if (index < REPORT_SCREENSHOT_COUNT - 1) {
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(() => {
+            reportCaptureTimerRef.current = null;
+            reportCaptureCancelRef.current = null;
+            resolve();
+          }, REPORT_SCREENSHOT_INTERVAL_MS);
+          reportCaptureTimerRef.current = timer;
+          reportCaptureCancelRef.current = resolve;
+        });
+      }
     }
-    exitButtonRef.current?.focus();
+
+    if (reportCaptureRequestRef.current === requestId) {
+      setIsCapturingReportScreenshots(false);
+    }
   };
 
-  const handleExitRequest = () => {
-    setExitError("");
-    if (isRoomBusy) {
-      setExitDialogState("open");
-      return;
+  const leaveAndGoHome = async () => {
+    if (isExitingRef.current) return;
+    isExitingRef.current = true;
+    setIsExiting(true);
+    setDraftMessage("");
+    setIsSessionMessagesHidden(true);
+    closeReportDialog(true);
+
+    const message =
+      call.status === "connected" || call.status === "connecting"
+        ? text.leavingCall
+        : call.status === "searching" || call.status === "requesting"
+          ? text.leavingSearch
+          : text.leavingHome;
+    setLeaveToast({ message, state: "entering" });
+
+    const startedAt = Date.now();
+    let cleanupTimeout: number | null = null;
+    try {
+      const cleanupTimeoutPromise = new Promise<void>((resolve) => {
+        cleanupTimeout = window.setTimeout(resolve, 650);
+      });
+      await Promise.race([call.leaveRoom(), cleanupTimeoutPromise]);
+    } catch (error) {
+      console.warn("Could not complete video room cleanup before leaving", error);
+    } finally {
+      if (cleanupTimeout !== null) window.clearTimeout(cleanupTimeout);
+      const toastVisibleFor = Date.now() - startedAt;
+      if (toastVisibleFor < 800) {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 800 - toastVisibleFor);
+        });
+      }
+      setLeaveToast((current) =>
+        current ? { ...current, state: "exiting" } : current,
+      );
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 220);
+      });
+      router.replace(localizedPath(locale, "/"));
     }
-    void finishExit(false);
   };
 
   const submitReport = async (event: FormEvent<HTMLFormElement>) => {
@@ -993,12 +1101,19 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
         spam: text.reportReasonSpam,
         other: text.reportReasonOther,
       };
-      await call.reportAndBlock(
+      await call.submitReport(
         reportReasons[reportReason] ?? text.reportReasonOther,
+        reportScreenshots,
+        blockReportedUser,
       );
-      setDraftMessage("");
-      setIsSessionMessagesHidden(true);
+      if (blockReportedUser) {
+        setDraftMessage("");
+        setIsSessionMessagesHidden(true);
+      }
       setIsReportDialogOpen(false);
+      reportScreenshotsRef.current.length = 0;
+      setReportScreenshots([]);
+      setReportScreenshotIndex(0);
     } catch (error) {
       console.error("Could not submit video report", error);
       setReportError(text.reportFailed);
@@ -1079,8 +1194,8 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
             <button
               aria-label={text.backHome}
               className={styles.exitButton}
-              onClick={handleExitRequest}
-              ref={exitButtonRef}
+              disabled={isExiting}
+              onClick={() => void leaveAndGoHome()}
               title={text.backHome}
               type="button"
             >
@@ -1246,6 +1361,36 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                   <span className={styles.privacySpinner} aria-hidden="true" />
                   <span>{connectionLabel}</span>
                 </div>
+                <svg
+                  aria-hidden="true"
+                  className={styles.remoteWatermark}
+                  direction="ltr"
+                  viewBox="0 0 190 40"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <rect x="3" y="4" width="32" height="32" rx="9" fill="#1b3d34" />
+                  <path
+                    d="M12 20.5 26 14l-4.5 14-3-5.2-6.5-2.3Zm10.5-3L18.5 22"
+                    fill="none"
+                    stroke="#fff"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="1.8"
+                  />
+                  <text
+                    direction="ltr"
+                    fill="#fff"
+                    fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif"
+                    fontSize="16"
+                    fontWeight="760"
+                    letterSpacing=".12"
+                    unicodeBidi="isolate"
+                    x="44"
+                    y="26"
+                  >
+                    WANAS VIDEO
+                  </text>
+                </svg>
                 {hasStatusNotice && (
                   <div className={styles.noticeStack} role="status">
                     {callError && <p className={styles.notice}>{callError}</p>}
@@ -1279,9 +1424,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 )}
                 <div className={styles.remoteBottomRail}>
                   <div
-                    aria-hidden={isMobileLayout}
                     className={styles.remoteAudioControl}
-                    inert={isMobileLayout}
                   >
                     <button
                       aria-label={isRemoteMuted ? text.unmuteRemote : text.muteRemote}
@@ -1440,24 +1583,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               <span className={styles.readyDot} />
               {connectionLabel}
             </span>
-            {isMobileLayout && hasCall && (
-              <button
-                aria-label={isRemoteMuted ? text.unmuteRemote : text.muteRemote}
-                aria-pressed={isRemoteMuted}
-                className={styles.chatRemoteVolumeButton}
-                onClick={() => {
-                  setIsRemoteMuted((current) => !current);
-                  resumeRemoteAudio();
-                }}
-                type="button"
-              >
-                {isRemoteMuted || remoteVolume === 0 ? (
-                  <VolumeX size={17} aria-hidden="true" />
-                ) : (
-                  <Volume2 size={17} aria-hidden="true" />
-                )}
-              </button>
-            )}
             {isMobileLayout && hasCall && (
               <div className={styles.mobileQuickControls}>
                 <button
@@ -1761,8 +1886,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 event.stopPropagation();
               }
               if (event.key === "Escape" && !isReporting) {
-                setIsReportDialogOpen(false);
-                setReportError("");
+                closeReportDialog();
               }
             }}
             role="dialog"
@@ -1770,10 +1894,81 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
             <h2 id="video-report-title">{text.reportDialogTitle}</h2>
             <p id="video-report-description">{text.reportDialogDescription}</p>
             <form onSubmit={submitReport}>
+              <div className={styles.reportPeer}>
+                <span>{text.reportPeerLabel}</span>
+                <strong dir="auto">{peerDisplayName}</strong>
+                <span dir="auto">{peerCountryName ?? text.unknownCountry}</span>
+              </div>
+              <div
+                aria-label={text.reportImageAlt}
+                className={styles.reportCarousel}
+                role="group"
+              >
+                <div className={styles.reportImageFrame}>
+                  {reportScreenshots[reportScreenshotIndex] ? (
+                    <Image
+                      alt={text.reportImageAlt}
+                      className={styles.reportImage}
+                      fill
+                      unoptimized
+                      src={reportScreenshots[reportScreenshotIndex]}
+                    />
+                  ) : isCapturingReportScreenshots ? (
+                    <span className={styles.reportScreenshotStatus} role="status">
+                      <LoaderCircle
+                        aria-hidden="true"
+                        className={styles.actionSpinner}
+                        size={18}
+                      />
+                      {text.reportPreparingScreenshots}
+                    </span>
+                  ) : (
+                    <span className={styles.reportScreenshotStatus} role="status">
+                      {text.reportNoScreenshots}
+                    </span>
+                  )}
+                </div>
+                <div className={styles.reportScreenshotNavigation}>
+                  <button
+                    disabled={
+                      isCapturingReportScreenshots ||
+                      reportScreenshotIndex === 0
+                    }
+                    onClick={() =>
+                      setReportScreenshotIndex((current) =>
+                        Math.max(0, current - 1),
+                      )
+                    }
+                    type="button"
+                  >
+                    {text.reportPrevious}
+                  </button>
+                  <span aria-live="polite">
+                    {reportScreenshots.length
+                      ? reportScreenshotIndex + 1
+                      : 1}{" "}
+                    / {reportScreenshots.length || 1}
+                  </span>
+                  <button
+                    disabled={
+                      isCapturingReportScreenshots ||
+                      reportScreenshotIndex >= reportScreenshots.length - 1
+                    }
+                    onClick={() =>
+                      setReportScreenshotIndex((current) =>
+                        Math.min(reportScreenshots.length - 1, current + 1),
+                      )
+                    }
+                    type="button"
+                  >
+                    {text.reportNext}
+                  </button>
+                </div>
+              </div>
               <label htmlFor="video-report-reason">{text.reportReasonLabel}</label>
               <select
                 autoFocus
-                disabled={isReporting}
+                disabled={isReporting || isCapturingReportScreenshots}
                 id="video-report-reason"
                 onChange={(event) => setReportReason(event.target.value)}
                 value={reportReason}
@@ -1784,6 +1979,17 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 <option value="spam">{text.reportReasonSpam}</option>
                 <option value="other">{text.reportReasonOther}</option>
               </select>
+              <label className={styles.reportBlockOption}>
+                <input
+                  checked={blockReportedUser}
+                  disabled={isReporting || isCapturingReportScreenshots}
+                  onChange={(event) =>
+                    setBlockReportedUser(event.target.checked)
+                  }
+                  type="checkbox"
+                />
+                <span>{text.reportBlockUser}</span>
+              </label>
               {reportError && (
                 <p className={styles.reportError} role="alert">
                   {reportError}
@@ -1793,17 +1999,16 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 <button
                   className={styles.reportCancelButton}
                   disabled={isReporting}
-                  onClick={() => {
-                    setIsReportDialogOpen(false);
-                    setReportError("");
-                  }}
+                  onClick={() => closeReportDialog()}
                   type="button"
                 >
                   {text.reportCancel}
                 </button>
                 <button
                   className={styles.reportSubmitButton}
-                  disabled={!hasCall || isReporting}
+                  disabled={
+                    !hasCall || isReporting || isCapturingReportScreenshots
+                  }
                   type="submit"
                 >
                   {isReporting && (
@@ -1821,62 +2026,14 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
         </div>
       )}
 
-      {exitDialogState !== "closed" && (
+      {leaveToast && (
         <div
-          className={styles.exitDialogBackdrop}
-          data-state={exitDialogState}
-          onAnimationEnd={handleExitDialogAnimationEnd}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) closeExitDialog();
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            closeExitDialog();
-          }}
+          aria-live="polite"
+          className={styles.leaveToast}
+          data-state={leaveToast.state}
+          role="status"
         >
-          <section
-            aria-labelledby="video-exit-title"
-            aria-describedby="video-exit-description"
-            aria-modal="true"
-            className={styles.exitDialog}
-            role="dialog"
-          >
-            <h2 id="video-exit-title">{text.exitTitle}</h2>
-            <p id="video-exit-description">{text.exitDescription}</p>
-            {exitError && (
-              <p className={styles.exitError} role="alert">
-                {exitError}
-              </p>
-            )}
-            <div className={styles.exitDialogActions}>
-              <button
-                autoFocus
-                className={styles.exitStayButton}
-                disabled={isExiting}
-                onClick={closeExitDialog}
-                type="button"
-              >
-                {text.exitStay}
-              </button>
-              <button
-                className={styles.exitConfirmButton}
-                disabled={isExiting}
-                onClick={() => void finishExit(true)}
-                type="button"
-              >
-                {isExiting && (
-                  <LoaderCircle
-                    aria-hidden="true"
-                    className={styles.actionSpinner}
-                    size={16}
-                  />
-                )}
-                {text.exitConfirm}
-              </button>
-            </div>
-          </section>
+          {leaveToast.message}
         </div>
       )}
     </main>

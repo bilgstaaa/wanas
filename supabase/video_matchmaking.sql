@@ -62,9 +62,16 @@ drop index if exists public.video_matchmaking_queue_user_idx;
 alter table public.video_matchmaking_queue enable row level security;
 revoke all on public.video_matchmaking_queue from anon, authenticated;
 
+alter table public.reports
+  add column if not exists evidence text[] not null default '{}'::text[];
+
+drop function if exists public.report_video_participant(uuid, text);
+
 create or replace function public.report_video_participant(
   p_session_id uuid,
-  p_reason text
+  p_reason text,
+  p_screenshots text[],
+  p_block_user boolean
 )
 returns uuid
 language plpgsql
@@ -95,6 +102,21 @@ begin
     raise exception using
       errcode = '22023',
       message = 'A report reason between 1 and 2000 characters is required.';
+  end if;
+  if p_screenshots is null
+    or cardinality(p_screenshots) > 3
+    or exists (
+      select 1
+      from unnest(p_screenshots) as screenshot(data_url)
+      where screenshot.data_url is null
+        or screenshot.data_url not like 'data:image/jpeg;base64,%'
+        or char_length(screenshot.data_url) > 1000000
+    )
+    or p_block_user is null
+  then
+    raise exception using
+      errcode = '22023',
+      message = 'Invalid video report evidence or block preference.';
   end if;
 
   perform pg_advisory_xact_lock(918273645, 2);
@@ -140,28 +162,40 @@ begin
       video_room_id,
       reporter_id,
       reported_user_id,
-      reason
+      reason,
+      evidence
     )
     values (
       v_room_id,
       v_user_id,
       v_peer_user_id,
-      btrim(p_reason)
+      btrim(p_reason),
+      p_screenshots
     )
     returning id into v_report_id;
+  elsif cardinality(p_screenshots) > 0 then
+    update public.reports
+    set evidence = p_screenshots
+    where id = v_report_id;
   end if;
 
-  insert into public.blocked_sessions (blocker_id, blocked_user_id)
-  values (v_user_id, v_peer_user_id)
-  on conflict (blocker_id, blocked_user_id) do nothing;
+  if p_block_user then
+    insert into public.blocked_sessions (blocker_id, blocked_user_id)
+    values (v_user_id, v_peer_user_id)
+    on conflict (blocker_id, blocked_user_id) do nothing;
+  end if;
 
   return v_report_id;
 end;
 $$;
 
-revoke all on function public.report_video_participant(uuid, text)
+revoke all on function public.report_video_participant(
+  uuid, text, text[], boolean
+)
   from public, anon, authenticated;
-grant execute on function public.report_video_participant(uuid, text)
+grant execute on function public.report_video_participant(
+  uuid, text, text[], boolean
+)
   to anon, authenticated;
 
 drop function if exists public.start_video_matchmaking(uuid, uuid[]);

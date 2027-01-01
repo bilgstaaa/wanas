@@ -36,7 +36,6 @@ import {
 import ThemeToggle from "@/components/theme-toggle";
 import { localizedPath, type Locale } from "@/lib/locale";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
-import BrandMark from "./brand-mark";
 import useVideoCall from "./use-video-call";
 import styles from "./video-room.module.css";
 
@@ -1131,13 +1130,14 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               <span>{text.backHome}</span>
             </button>
             <div className={styles.brand}>
-              <span className={styles.brandIcon} aria-hidden="true">
-                <BrandMark size={22} />
-              </span>
-              <div className={styles.brandText}>
-                <h1>{text.title}</h1>
-                <p>{text.subtitle}</p>
-              </div>
+              <Image
+                alt="WANAS Video"
+                className={styles.brandLogo}
+                height={44}
+                priority
+                src="/wanas-video-logo.svg"
+                width={218}
+              />
             </div>
           </div>
           <div className={styles.headerNavigation}>
@@ -1297,8 +1297,13 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 )}
                 <div className={styles.remoteBottomRail}>
                   <span className={styles.watermark} aria-hidden="true">
-                    <BrandMark size={30} />
-                    <span className={styles.watermarkName}>{text.title}</span>
+                    <Image
+                      alt=""
+                      className={styles.watermarkLogo}
+                      height={44}
+                      src="/wanas-video-logo.svg"
+                      width={218}
+                    />
                   </span>
                   <div
                     aria-hidden={isMobileLayout}
@@ -1337,9 +1342,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                         value={remoteVolume}
                       />
                     </label>
-                    <span className={styles.volumeValue} aria-hidden="true">
-                      {remoteVolume}%
-                    </span>
                   </div>
                   <button
                     aria-label={text.report}
@@ -1388,51 +1390,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                   </div>
                 )}
                 <span className={styles.localLabel}>{text.you}</span>
-                {hasCall && (
-                  <div
-                    aria-hidden={!isMobileLayout}
-                    className={styles.mobileQuickControls}
-                    inert={!isMobileLayout}
-                  >
-                  <button
-                    aria-label={`${text.camera}: ${isCameraOn ? text.cameraOn : text.cameraOff}`}
-                    aria-pressed={isCameraOn}
-                    className={isCameraOn ? styles.deviceButton : styles.deviceOff}
-                    disabled={!hasLocalVideoTrack}
-                    onClick={toggleCamera}
-                    type="button"
-                  >
-                    {isCameraOn ? (
-                      <Camera size={16} aria-hidden="true" />
-                    ) : (
-                      <CameraOff size={16} aria-hidden="true" />
-                    )}
-                  </button>
-                  <button
-                    aria-label={`${text.microphone}: ${isMicOn ? text.microphoneOn : text.microphoneOff}`}
-                    aria-pressed={isMicOn}
-                    className={isMicOn ? styles.deviceButton : styles.deviceOff}
-                    disabled={!hasLocalAudioTrack}
-                    onClick={toggleMicrophone}
-                    type="button"
-                  >
-                    {isMicOn ? (
-                      <Mic size={16} aria-hidden="true" />
-                    ) : (
-                      <MicOff size={16} aria-hidden="true" />
-                    )}
-                  </button>
-                  <button
-                    aria-label={text.switchCamera}
-                    className={styles.deviceButton}
-                    disabled={!hasLocalVideoTrack}
-                    onClick={() => void switchCamera()}
-                    type="button"
-                  >
-                    <SwitchCamera size={16} aria-hidden="true" />
-                  </button>
-                  </div>
-                )}
               </div>
               <div className={styles.deviceControls}>
                 <button
@@ -1457,6 +1414,16 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                   {isMicOn ? <Mic size={17} /> : <MicOff size={17} />}
                   <span>{isMicOn ? text.microphoneOn : text.microphoneOff}</span>
                 </button>
+                <button
+                  aria-label={text.switchCamera}
+                  className={styles.deviceButton}
+                  disabled={!hasLocalVideoTrack}
+                  onClick={() => void switchCamera()}
+                  type="button"
+                >
+                  <SwitchCamera size={17} aria-hidden="true" />
+                  <span>{text.switchCamera}</span>
+                </button>
                 {call.canStartAudioOnly && (
                   <button
                     className={styles.audioOnlyButton}
@@ -1476,17 +1443,6 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                   >
                     <LoaderCircle size={16} aria-hidden="true" />
                     <span>{text.retry}</span>
-                  </button>
-                )}
-                {(hasCall || call.status === "searching") && (
-                  <button
-                    className={styles.endCallButton}
-                    onClick={handleEndCall}
-                    title={text.endCall}
-                    type="button"
-                  >
-                    <PhoneOff size={16} aria-hidden="true" />
-                    <span>{text.endCall}</span>
                   </button>
                 )}
               </div>
@@ -1543,6 +1499,47 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
               </button>
             )}
           </div>
+          {isMobileLayout && hasCall && (
+            <div className={styles.mobileQuickControls}>
+              <button
+                aria-label={`${text.camera}: ${isCameraOn ? text.cameraOn : text.cameraOff}`}
+                aria-pressed={isCameraOn}
+                className={isCameraOn ? styles.deviceButton : styles.deviceOff}
+                disabled={!hasLocalVideoTrack}
+                onClick={toggleCamera}
+                type="button"
+              >
+                {isCameraOn ? (
+                  <Camera size={16} aria-hidden="true" />
+                ) : (
+                  <CameraOff size={16} aria-hidden="true" />
+                )}
+              </button>
+              <button
+                aria-label={`${text.microphone}: ${isMicOn ? text.microphoneOn : text.microphoneOff}`}
+                aria-pressed={isMicOn}
+                className={isMicOn ? styles.deviceButton : styles.deviceOff}
+                disabled={!hasLocalAudioTrack}
+                onClick={toggleMicrophone}
+                type="button"
+              >
+                {isMicOn ? (
+                  <Mic size={16} aria-hidden="true" />
+                ) : (
+                  <MicOff size={16} aria-hidden="true" />
+                )}
+              </button>
+              <button
+                aria-label={text.switchCamera}
+                className={styles.deviceButton}
+                disabled={!hasLocalVideoTrack}
+                onClick={() => void switchCamera()}
+                type="button"
+              >
+                <SwitchCamera size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <div className={styles.chatMessages} aria-live="polite">
             {visibleMessages.length ? (
               visibleMessages.map((message) => (
@@ -1604,7 +1601,7 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
         {(hasCall || call.status === "searching") && (
           <button
             aria-label={text.endCall}
-            className={`${styles.endCallButton} ${styles.mobileEndCallButton}`}
+            className={`${styles.endCallButton} ${styles.actionEndCallButton}`}
             onClick={handleEndCall}
             title={text.endCall}
             type="button"

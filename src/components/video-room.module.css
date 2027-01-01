@@ -56,10 +56,12 @@
 
 .brand {
   min-width: 0;
-  gap: 11px;
+  gap: 0;
+  padding: 2px 5px;
+  border-radius: 11px;
+  background: rgb(245 240 230 / 90%);
 }
 
-.brandIcon,
 .chatIcon {
   display: grid;
   flex: 0 0 auto;
@@ -70,55 +72,16 @@
   color: var(--wanas-ivory);
 }
 
-.brandIcon {
-  width: 40px;
-  height: 40px;
-  aspect-ratio: 1;
-  padding: 0;
-  overflow: visible;
-}
-
-.brandIcon > span,
-.watermark > span {
-  display: flex;
-  flex: 0 0 auto;
-}
-
-.brandIcon > span {
-  width: 22px;
-  height: 22px;
-  align-items: center;
-  justify-content: center;
-}
-
-.brandIcon svg {
+.brandLogo {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: auto;
+  height: 38px;
+  max-width: min(218px, 48vw);
+  object-fit: contain;
 }
 
-.brand h1,
-.brand p,
 .chatHeading h2 {
   margin: 0;
-}
-
-.brandText {
-  min-width: 0;
-  text-align: start;
-}
-
-.brand h1 {
-  color: var(--text-emphasis);
-  font-size: 15px;
-  font-weight: 780;
-  line-height: 1.2;
-}
-
-.brand p {
-  margin-top: 3px;
-  color: var(--text-muted);
-  font-size: 10px;
 }
 
 .headerActions {
@@ -474,17 +437,16 @@
 .watermark {
   display: flex;
   align-items: center;
-  gap: 5px;
-  color: rgb(245 240 230 / 20%);
-  opacity: 0.72;
+  padding: 4px 7px;
+  border-radius: 9px;
+  background: rgb(245 240 230 / 90%);
   pointer-events: none;
 }
 
-.watermarkName {
-  color: rgb(245 240 230 / 78%);
-  font-size: 10px;
-  font-weight: 700;
-  white-space: nowrap;
+.watermarkLogo {
+  display: block;
+  width: auto;
+  height: 24px;
 }
 
 .remoteBottomRail {
@@ -598,7 +560,6 @@
 }
 
 .mobileQuickControls,
-.mobileEndCallButton,
 .chatRemoteVolumeButton {
   display: none;
 }
@@ -619,14 +580,6 @@
   height: 28px;
   accent-color: var(--wanas-sand);
   cursor: pointer;
-}
-
-.volumeValue {
-  min-width: 38px;
-  color: var(--wanas-ivory);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
 }
 
 .reportButton,
@@ -1011,9 +964,9 @@
 }
 
 .endCallButton {
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border-color));
-  background: var(--surface-danger);
-  color: var(--danger);
+  border-color: color-mix(in srgb, #d96b78 48%, var(--border-color));
+  background: color-mix(in srgb, #d96b78 14%, var(--bg-card));
+  color: #b94a5a;
 }
 
 .audioOnlyButton {
@@ -1170,9 +1123,10 @@
   position: relative;
   z-index: 7;
   display: grid;
+  width: 100%;
   min-height: 62px;
   flex: 0 0 auto;
-  grid-template-columns: auto auto minmax(180px, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -1193,6 +1147,27 @@
   min-width: 0;
   align-items: center;
   gap: 7px;
+}
+
+.primaryControls {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.smartActions {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.actionEndCallButton {
+  min-height: 42px;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.chatComposer {
+  grid-column: 3;
+  grid-row: 1;
 }
 
 .startButton {
@@ -1743,21 +1718,12 @@
   }
 
   .brand {
-    gap: 7px;
+    gap: 0;
   }
 
-  .brandIcon {
-    width: 31px;
-    height: 31px;
-    border-radius: 10px;
-  }
-
-  .brand h1 {
-    font-size: 12px;
-  }
-
-  .brand p {
-    display: none;
+  .brandLogo {
+    height: 32px;
+    max-width: min(174px, 48vw);
   }
 
   .headerActions {
@@ -1865,9 +1831,8 @@
     left: 9px;
   }
 
-  .watermark svg {
-    width: 27px;
-    height: 27px;
+  .watermarkLogo {
+    height: 21px;
   }
 
   .remoteAudioControl {
@@ -1933,28 +1898,22 @@
   }
 
   .mobileQuickControls {
-    position: absolute;
-    z-index: 6;
-    bottom: 4px;
-    inset-inline-start: 4px;
     display: flex;
     align-items: center;
-    gap: 3px;
-    padding: 3px;
-    border: 1px solid rgb(245 240 230 / 22%);
-    border-radius: 10px;
-    background: rgb(10 25 21 / 82%);
+    justify-content: center;
+    gap: 5px;
+    padding: 5px 0 1px;
     direction: ltr;
-    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border-color);
   }
 
   .mobileQuickControls .deviceButton,
   .mobileQuickControls .deviceOff {
-    width: 27px;
-    min-width: 27px;
-    min-height: 27px;
+    width: 32px;
+    min-width: 32px;
+    min-height: 30px;
     padding: 0;
-    border-radius: 7px;
+    border-radius: 9px;
   }
 
   .mobileQuickControls svg {
@@ -2094,19 +2053,13 @@
     grid-row: 2;
   }
 
-  .mobileEndCallButton {
+  .actionEndCallButton {
     display: grid;
     min-width: 40px;
     min-height: 42px;
     grid-column: 2;
     grid-row: 2;
     padding: 0;
-  }
-
-  .actionBar[data-status="idle"] .mobileEndCallButton,
-  .actionBar[data-status="requesting"] .mobileEndCallButton,
-  .actionBar[data-status="ending"] .mobileEndCallButton {
-    display: none;
   }
 
   .actionBar[data-status="idle"] .chatComposer,
@@ -2202,19 +2155,8 @@
     padding-inline: 6px;
   }
 
-  .brandIcon {
-    width: 30px;
-    height: 30px;
-  }
-
-  .brandIcon > span,
-  .brandIcon svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  .brand h1 {
-    font-size: 11px;
+  .brandLogo {
+    max-width: 44vw;
   }
 
   .peerIdentityBadge {

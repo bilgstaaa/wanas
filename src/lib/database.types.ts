@@ -86,6 +86,46 @@ export type Database = {
           last_seen_at?: string;
         }
       >;
+      video_matchmaking_queue: TableDefinition<
+        {
+          session_id: string;
+          user_id: string;
+          status: "waiting" | "matched";
+          interests: string[];
+          peer_session_id: string | null;
+          peer_user_id: string | null;
+          room_id: string | null;
+          queued_at: string;
+          last_seen_at: string;
+          expires_at: string;
+          language_code: string | null;
+          country_code: string | null;
+          preferred_language: string | null;
+          preferred_country: string | null;
+          preferred_languages: string[];
+          preferred_countries: string[];
+          fallback_used: boolean;
+        },
+        {
+          session_id: string;
+          user_id: string;
+          status?: "waiting" | "matched";
+          interests?: string[];
+          peer_session_id?: string | null;
+          peer_user_id?: string | null;
+          room_id?: string | null;
+          queued_at?: string;
+          last_seen_at?: string;
+          expires_at?: string;
+          language_code?: string | null;
+          country_code?: string | null;
+          preferred_language?: string | null;
+          preferred_country?: string | null;
+          preferred_languages?: string[];
+          preferred_countries?: string[];
+          fallback_used?: boolean;
+        }
+      >;
       chat_rooms: TableDefinition<
         {
           id: string;
@@ -400,20 +440,20 @@ export type Database = {
       };
       start_video_matchmaking: {
         Args: {
-          p_country_code: string | null;
+          p_session_id: string;
           p_excluded_sessions: string[];
           p_interests: string[];
           p_language_code: string | null;
-          p_preferred_countries: string[];
+          p_country_code: string | null;
           p_preferred_languages: string[];
-          p_session_id: string;
+          p_preferred_countries: string[];
         };
         Returns: {
-          fallback_used: boolean;
           status: string;
           room_id: string | null;
           peer_session_id: string | null;
           peer_user_id: string | null;
+          fallback_used: boolean;
         }[];
       };
       report_video_participant: {

@@ -1200,6 +1200,11 @@ export default function VideoRoom({ locale }: VideoRoomProps) {
                 {hasStatusNotice && (
                   <div className={styles.noticeStack} role="status">
                     {callError && <p className={styles.notice}>{callError}</p>}
+                    {callError &&
+                      call.errorDiagnostic &&
+                      process.env.NODE_ENV === "development" && (
+                        <p className={styles.notice}>{call.errorDiagnostic}</p>
+                      )}
                     {call.isRetryingSignaling && (
                       <p className={styles.notice}>{text.signalingRetrying}</p>
                     )}

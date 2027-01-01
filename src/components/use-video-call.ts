@@ -179,6 +179,29 @@ function getRealtimeErrorReason(error: unknown): string | null {
   return null;
 }
 
+function getSupabaseErrorFields(error: unknown) {
+  const record = isRecord(error) ? error : {};
+  return {
+    code: typeof record.code === "string" ? record.code : null,
+    message:
+      typeof record.message === "string"
+        ? record.message
+        : error instanceof Error
+          ? error.message
+          : String(error),
+    details: record.details ?? null,
+    hint: record.hint ?? null,
+  };
+}
+
+function getSupabaseErrorDiagnostic(error: unknown): string | null {
+  const { code, message } = getSupabaseErrorFields(error);
+  const diagnostic = [code ? `[${code}]` : null, message]
+    .filter(Boolean)
+    .join(" ");
+  return diagnostic ? diagnostic.slice(0, 200) : null;
+}
+
 function isUnauthorizedRealtimeError(error: unknown, depth = 0): boolean {
   if (depth > 4) return false;
   if (typeof error === "string") {
@@ -444,6 +467,10 @@ function getSessionId(): string {
   return makeSessionId();
 }
 
+function getExcludedSessionIds(sessions: ReadonlySet<string>): string[] {
+  return [...sessions].slice(-100);
+}
+
 function readMatch(data: MatchRow[] | null): MatchRow | null {
   const row = data?.[0];
   if (
@@ -482,6 +509,7 @@ function getIceServers(): RTCIceServer[] {
 export default function useVideoCall(locale: Locale) {
   const [status, setStatus] = useState<CallStatus>("idle");
   const [error, setError] = useState<CallError | null>(null);
+  const [errorDiagnostic, setErrorDiagnostic] = useState<string | null>(null);
   const [notice, setNotice] = useState<
     "blocked" | "preference-fallback" | null
   >(null);
@@ -648,6 +676,7 @@ export default function useVideoCall(locale: Locale) {
       notifyPeer: boolean;
       cancelQueue: boolean;
       error?: CallError;
+      errorDiagnostic?: string | null;
       notice?: "blocked";
     }) => {
       if (statusRef.current === "ending") return;
@@ -666,6 +695,7 @@ export default function useVideoCall(locale: Locale) {
       if (mountedRef.current) {
         updateStatus("idle");
         setError(options.error ?? null);
+        setErrorDiagnostic(options.errorDiagnostic ?? null);
         setNotice(options.notice ?? null);
         setMediaNotice(null);
         setCanStartAudioOnly(false);
@@ -1165,6 +1195,7 @@ export default function useVideoCall(locale: Locale) {
       interestsRef.current = interests;
       preferencesRef.current = preferences;
       setError(null);
+      setErrorDiagnostic(null);
       setNotice(null);
       setMediaNotice(null);
       setCanStartAudioOnly(false);
@@ -1342,7 +1373,7 @@ export default function useVideoCall(locale: Locale) {
           {
             p_country_code: countryCode ?? null,
             p_session_id: sessionId,
-            p_excluded_sessions: [...blockedPeersRef.current],
+            p_excluded_sessions: getExcludedSessionIds(blockedPeersRef.current),
             p_interests: interestsRef.current,
             p_language_code: locale,
             p_preferred_countries: preferencesRef.current.preferredCountries,
@@ -1367,11 +1398,15 @@ export default function useVideoCall(locale: Locale) {
           updateStatus("searching");
         }
       } catch (startError) {
-        console.warn("Could not start video matchmaking", startError);
+        console.error(
+          "Could not start video matchmaking",
+          getSupabaseErrorFields(startError),
+        );
         await terminate({
           notifyPeer: false,
           cancelQueue: true,
           error: "supabase",
+          errorDiagnostic: getSupabaseErrorDiagnostic(startError),
         });
       } finally {
         operationRef.current = false;
@@ -1502,7 +1537,9 @@ export default function useVideoCall(locale: Locale) {
         const response = shouldHeartbeat
           ? await client.rpc("start_video_matchmaking", {
               p_session_id: sessionId,
-              p_excluded_sessions: [...blockedPeersRef.current],
+              p_excluded_sessions: getExcludedSessionIds(
+                blockedPeersRef.current,
+              ),
               p_interests: interestsRef.current,
               p_language_code: locale,
               p_country_code: countryCodeRef.current,
@@ -1517,14 +1554,15 @@ export default function useVideoCall(locale: Locale) {
           return;
         }
         if (response.error) {
-          console.warn(
+          console.error(
             "Could not refresh video matchmaking state",
-            response.error,
+            getSupabaseErrorFields(response.error),
           );
           await terminate({
             notifyPeer: true,
             cancelQueue: true,
             error: "supabase",
+            errorDiagnostic: getSupabaseErrorDiagnostic(response.error),
           });
           return;
         }
@@ -1562,11 +1600,15 @@ export default function useVideoCall(locale: Locale) {
           });
         }
       } catch (refreshError) {
-        console.warn("Could not poll video matchmaking", refreshError);
+        console.error(
+          "Could not poll video matchmaking",
+          getSupabaseErrorFields(refreshError),
+        );
         await terminate({
           notifyPeer: true,
           cancelQueue: true,
           error: "supabase",
+          errorDiagnostic: getSupabaseErrorDiagnostic(refreshError),
         });
       }
     };
@@ -1600,6 +1642,7 @@ export default function useVideoCall(locale: Locale) {
   return {
     status,
     error,
+    errorDiagnostic,
     notice,
     mediaNotice,
     canStartAudioOnly,

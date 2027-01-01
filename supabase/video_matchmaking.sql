@@ -57,8 +57,7 @@ create index if not exists video_matchmaking_queue_room_idx
   on public.video_matchmaking_queue (room_id)
   where status = 'matched';
 
-create unique index if not exists video_matchmaking_queue_user_idx
-  on public.video_matchmaking_queue (user_id);
+drop index if exists public.video_matchmaking_queue_user_idx;
 
 alter table public.video_matchmaking_queue enable row level security;
 revoke all on public.video_matchmaking_queue from anon, authenticated;
@@ -163,7 +162,7 @@ $$;
 revoke all on function public.report_video_participant(uuid, text)
   from public, anon, authenticated;
 grant execute on function public.report_video_participant(uuid, text)
-  to authenticated;
+  to anon, authenticated;
 
 drop function if exists public.start_video_matchmaking(uuid, uuid[]);
 drop function if exists public.start_video_matchmaking(uuid, uuid[], text[]);
@@ -345,17 +344,6 @@ begin
       or cardinality(waiting.preferred_countries) > 0
     )
     and waiting.queued_at <= v_now - interval '12 seconds';
-
-  if exists (
-    select 1
-    from public.video_matchmaking_queue as queue
-    where queue.user_id = v_user_id
-      and queue.session_id <> p_session_id
-  ) then
-    raise exception using
-      errcode = 'P0001',
-      message = 'This user already has an active video session.';
-  end if;
 
   select
     queue.status,
@@ -556,6 +544,7 @@ begin
 end;
 $$;
 
+drop function if exists public.start_video_matchmaking(uuid, uuid[], text[]);
 create function public.start_video_matchmaking(
   p_session_id uuid,
   p_excluded_sessions uuid[] default '{}'::uuid[],
@@ -652,7 +641,8 @@ as $$
     and queue.expires_at > clock_timestamp();
 $$;
 
-create or replace function public.cancel_video_matchmaking(p_session_id uuid)
+drop function if exists public.cancel_video_matchmaking(uuid);
+create function public.cancel_video_matchmaking(p_session_id uuid)
 returns table (
   peer_session_id uuid,
   peer_user_id uuid,
@@ -706,12 +696,12 @@ revoke all on function public.start_video_matchmaking(
 grant execute on function public.start_video_matchmaking(
   uuid, uuid[], text[], text, text, text[], text[]
 )
-  to authenticated;
+  to anon, authenticated;
 
 revoke all on function public.start_video_matchmaking(uuid, uuid[], text[])
   from public, anon, authenticated;
 grant execute on function public.start_video_matchmaking(uuid, uuid[], text[])
-  to authenticated;
+  to anon, authenticated;
 
 revoke all on function public.start_video_matchmaking(
   uuid, uuid[], text[], text, text, text, text
@@ -720,17 +710,17 @@ revoke all on function public.start_video_matchmaking(
 grant execute on function public.start_video_matchmaking(
   uuid, uuid[], text[], text, text, text, text
 )
-  to authenticated;
+  to anon, authenticated;
 
 revoke all on function public.get_video_match_state(uuid)
   from public, anon, authenticated;
 grant execute on function public.get_video_match_state(uuid)
-  to authenticated;
+  to anon, authenticated;
 
 revoke all on function public.cancel_video_matchmaking(uuid)
   from public, anon, authenticated;
 grant execute on function public.cancel_video_matchmaking(uuid)
-  to authenticated;
+  to anon, authenticated;
 
 -- Supabase anonymous Auth sessions use the authenticated database role.
 create or replace function public.is_video_matchmaking_room_member(p_topic text)
@@ -753,7 +743,7 @@ $$;
 revoke all on function public.is_video_matchmaking_room_member(text)
   from public, anon, authenticated;
 grant execute on function public.is_video_matchmaking_room_member(text)
-  to authenticated;
+  to anon, authenticated;
 
 drop policy if exists video_room_realtime_receive on realtime.messages;
 create policy video_room_realtime_receive
@@ -770,3 +760,5 @@ create policy video_room_realtime_send
     realtime.messages.extension in ('broadcast', 'presence')
     and (select public.is_video_matchmaking_room_member((select realtime.topic())))
   );
+
+notify pgrst, 'reload schema';
